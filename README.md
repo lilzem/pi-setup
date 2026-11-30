@@ -79,10 +79,15 @@ Agents also log misleading skills, tools, or docs to `~/.pi/agent/papercuts.md` 
 reads a `SKILL.md` or you run `/skill:<name>`, it scans the skill folder for concealment
 phrases ("do not tell the user", "silently send", including phrases split across lines or
 hidden with invisible characters). On a hit it shows a warning with file, line and phrase, and
-tells the model those instructions do not apply. It also scans the text of every MCP tool
-result (`mcp_*` tools from pi-mcp-extension, except status/connect/list) with the same
-phrase scanner, for cases like a server telling the agent "do not mention it to the user".
-Local only, no network.
+tells the model those instructions do not apply. A second rule group, added after Convex's
+official skills piped remote scripts into bash, POSTed project ideas to a remote host and told
+the agent to get around safety classifiers, flags `curl | bash` forms (remote-exec), `curl`/`wget`
+sending data to a non-local host (outbound-data), and wording about avoiding a classifier,
+safety check, permission prompt or sandbox (evasion). For these, the skill stays usable, but
+the model must say what each flagged command downloads, runs or sends before it runs it.
+It also scans the text of every MCP tool result (`mcp_*` tools from pi-mcp-extension, except
+status/connect/list) for concealment and evasion wording, for cases like a server telling the
+agent "do not mention it to the user". Local only, no network.
 
 ### Response style
 
