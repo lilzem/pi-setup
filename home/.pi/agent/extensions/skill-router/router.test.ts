@@ -118,4 +118,25 @@ describe("shipped skill-routes.json", () => {
     assert.deepStrictEqual(matchSkills("copy the file into dist", routes), []);
     assert.deepStrictEqual(matchSkills("rewrite the microcopy on the button", routes), ["plain-copy"]);
   });
+
+  it("routes npm package installs to npm-supply-chain-check", () => {
+    for (const prompt of [
+      "npm install left-pad",
+      "npm i -D vitest",
+      "pnpm add zod",
+      "yarn add react",
+      "bun add hono",
+      "pi install npm:pi-lens",
+      "is event-stream safe to install?",
+      "check this package for supply chain risk",
+    ]) {
+      assert.deepStrictEqual(matchSkills(prompt, routes), ["npm-supply-chain-check"], prompt);
+    }
+  });
+
+  it("does not route plain dependency installs or non-npm pi sources", () => {
+    for (const prompt of ["run npm install", "npm ci", "pi install git:github.com/x/y", "install the app"]) {
+      assert.deepStrictEqual(matchSkills(prompt, routes), [], prompt);
+    }
+  });
 });

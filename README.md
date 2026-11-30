@@ -183,6 +183,20 @@ skillevaluator validate "$(readlink -f ~/.claude/skills/<skill>)" --tiers 1 -r c
 
 Pass the resolved path: SkillEvaluator rejects symlinked skill folders.
 
+Optional: install the
+[npm-supply-chain-check](https://github.com/davila7/claude-code-templates/tree/main/cli-tool/components/skills/security/npm-supply-chain-check)
+skill (MIT, by salemalem). It checks one npm package version for known malware (OSV.dev),
+publisher changes, lost provenance, new install scripts and typosquat names. It reads only
+public metadata and needs only `curl` and `jq`. The `/digest` prompt runs it before every
+`pi install npm:<pkg>`, and `skill-router` suggests it on `npm install <pkg>`, `pnpm add`,
+`yarn add`, `bun add` and `pi install npm:`. The optional npmscan MCP server is not configured.
+
+```bash
+mkdir -p ~/.claude/skills/npm-supply-chain-check
+curl -fsSL https://raw.githubusercontent.com/davila7/claude-code-templates/7a4a351f21c13bc159d16affc70a66d411592585/cli-tool/components/skills/security/npm-supply-chain-check/SKILL.md \
+  -o ~/.claude/skills/npm-supply-chain-check/SKILL.md
+```
+
 ## Updating / syncing
 
 After changing your live setup, fold the changes back into the repo and publish:

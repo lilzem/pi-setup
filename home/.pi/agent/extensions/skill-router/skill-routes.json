@@ -54,5 +54,15 @@
     "skill": "pptx",
     "patterns": ["\\.pptx\\b", "slide deck"]
   },
+  {
+    "skill": "npm-supply-chain-check",
+    "patterns": [
+      "\\bnpm (install|i|add)( -[-\\w]+)* (?!-)[@\\w]",
+      "\\b(pnpm|yarn|bun) add\\b",
+      "\\bpi install npm:",
+      "\\bsafe to install\\b",
+      "\\bsupply[- ]chain\\b"
+    ]
+  },
   { "skill": "edgrow-build", "patterns": ["\\bedg(r|cr)ow\\b", "\\breel player\\b", "\\bhabakkuk mock\\b"] }
 ]
