@@ -47,6 +47,7 @@ Declared in `settings.json`; pi restores them on first launch.
 | `pi-mcp-extension` | MCP client (`mcp_connect`, ...); servers live in `~/.pi/agent/mcp.json` |
 | `pi-prs` | Tracks the current branch's PR; `/pr watch --babysit` feeds review threads and CI failures back in |
 | `@yefengr/pi-worktree` | Managed git worktrees: `/worktree:create`, `/worktree:switch`, safe removal; `worktree_*` tools |
+| `vcc-hybrid@0.1.1` | Replaces pi compaction: rule-based summary plus a model-written state index; `/compact keep:2`, `/compact focus on <x>`. Pinned; trial alongside context-mode's snapshot since Dec 2, 2026 |
 
 ### Model context window
 
@@ -165,6 +166,9 @@ echo 'export DISABLE_TELEMETRY=1' >> ~/.zshenv
 
 The agent prompts already pass `DISABLE_TELEMETRY=1`; the `~/.zshenv` export also opts out
 the skill's own commands in the main session.
+
+The `reviewer` agent runs a hands-on QA step for behavior changes: a test plan, the running app
+or API, and a pass/fail table. Docs-, test- and CI-only diffs skip it.
 
 Optional: install [Bouncer](https://github.com/lunox-work/bouncer) (MIT, no telemetry).
 The `reviewer` agent adds a "Bouncer Proposal" when a task comes from a ticket, and the

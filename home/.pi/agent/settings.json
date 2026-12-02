@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.6.1",
+  "lastChangelogVersion": "1.7.0",
   "theme": "dark",
   "defaultProvider": "anthropic",
   "defaultModel": "claude-opus-5-5",
@@ -19,10 +19,11 @@
     "npm:cc-safety-net",
     "npm:pi-mcp-extension",
     "npm:pi-prs",
-    "npm:@yefengr/pi-worktree"
+    "npm:@yefengr/pi-worktree",
+    "npm:vcc-hybrid@0.1.1"
   ],
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.2",
+    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.3",
     "{\"source\":\"npm:@yefengr/pi-worktree\",\"scope\":\"user\"}": "0.3.0"
   }
 }
