@@ -2,7 +2,7 @@
 name: contrarian
 description: Adversarial analyst that steelmans the case against a plan, design, or bug hypothesis (read-only)
 tools: read, grep, find, ls, bash
-model: claude-sonnet-4-5
+model: claude-sonnet-5-5
 ---
 
 <!-- Adapted from @diegopetrucci/pi-extensions contrarian (MIT, (c) 2026 Diego Petrucci) -->

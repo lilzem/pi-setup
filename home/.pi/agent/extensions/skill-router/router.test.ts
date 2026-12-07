@@ -134,6 +134,27 @@ describe("shipped skill-routes.json", () => {
     }
   });
 
+  it("routes done, absence and count claims to verifier-avant-affirmer", () => {
+    for (const prompt of [
+      "is it really done?",
+      "are they actually finished",
+      "prove it is done",
+      "the cron job never ran",
+      "that file doesn't exist on prod",
+      "the agent did not reply",
+      "how many duplicates are in the index?",
+      "count the files that leak a token",
+    ]) {
+      assert.deepStrictEqual(matchSkills(prompt, routes), ["verifier-avant-affirmer"], prompt);
+    }
+  });
+
+  it("does not route ordinary done or count wording to verifier-avant-affirmer", () => {
+    for (const prompt of ["when you are done, commit", "add a word count to the editor", "create the file if it does not exist yet"]) {
+      assert.deepStrictEqual(matchSkills(prompt, routes), [], prompt);
+    }
+  });
+
   it("does not route plain dependency installs or non-npm pi sources", () => {
     for (const prompt of ["run npm install", "npm ci", "pi install git:github.com/x/y", "install the app"]) {
       assert.deepStrictEqual(matchSkills(prompt, routes), [], prompt);

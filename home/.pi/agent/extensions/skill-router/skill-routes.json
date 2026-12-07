@@ -64,5 +64,15 @@
       "\\bsupply[- ]chain\\b"
     ]
   },
+  {
+    "skill": "verifier-avant-affirmer",
+    "patterns": [
+      "\\b(is|are) (it|this|that|they) (really |actually )?(done|finished|complete)\\b",
+      "\\bprove (it|that|this)\\b",
+      "\\b(never|doesn'?t|does not|didn'?t|did not) (exists?|ran|run|replied|reply|started|start)\\b(?! yet)",
+      "\\bhow many\\b",
+      "\\bcount (the|all|every)\\b"
+    ]
+  },
   { "skill": "edgrow-build", "patterns": ["\\bedg(r|cr)ow\\b", "\\breel player\\b", "\\bhabakkuk mock\\b"] }
 ]

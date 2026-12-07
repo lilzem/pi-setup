@@ -20,10 +20,14 @@
     "npm:pi-mcp-extension",
     "npm:pi-prs",
     "npm:@yefengr/pi-worktree",
-    "npm:vcc-hybrid@0.1.1"
+    "npm:vcc-hybrid@0.1.1",
+    "npm:pi-freehand@0.1.0"
   ],
   "extensionChangelogVersions": {
     "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.3",
     "{\"source\":\"npm:@yefengr/pi-worktree\",\"scope\":\"user\"}": "0.3.0"
+  },
+  "pi-freehand": {
+    "enabledByDefault": false
   }
 }

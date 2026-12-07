@@ -48,6 +48,7 @@ Declared in `settings.json`; pi restores them on first launch.
 | `pi-prs` | Tracks the current branch's PR; `/pr watch --babysit` feeds review threads and CI failures back in |
 | `@yefengr/pi-worktree` | Managed git worktrees: `/worktree:create`, `/worktree:switch`, safe removal; `worktree_*` tools |
 | `vcc-hybrid@0.1.1` | Replaces pi compaction: rule-based summary plus a model-written state index; `/compact keep:2`, `/compact focus on <x>`. Pinned; trial alongside context-mode's snapshot since Dec 2, 2026 |
+| `pi-freehand@0.1.0` | Opt-in Freehand mode (MIT): ~120-word prompt, bash only, editable `transcript.jsonl`, per-turn `[m]` cache meter. Off by default (`"pi-freehand": {"enabledByDefault": false}`); start with `pi --freehand` or `/freehand`. It turns auto-compaction off, so do not use it in vcc-hybrid trial sessions. Pinned |
 
 ### Model context window
 
@@ -205,6 +206,24 @@ mkdir -p ~/.claude/skills/npm-supply-chain-check
 curl -fsSL https://raw.githubusercontent.com/davila7/claude-code-templates/7a4a351f21c13bc159d16affc70a66d411592585/cli-tool/components/skills/security/npm-supply-chain-check/SKILL.md \
   -o ~/.claude/skills/npm-supply-chain-check/SKILL.md
 ```
+
+Optional: install the
+[verifier-avant-affirmer](https://github.com/AAAA-Coalition/claude-code-discipline-skills/tree/main/verifier-avant-affirmer)
+skill (verify before asserting; code MIT, text CC-BY-4.0, by AAAA Coalition). Before a "done",
+an absence or a number from a scan, it asks for two independent instruments, the whole scope,
+the full output, a planted witness for every count, and a proof command for every "done".
+`skill-router` suggests it on "is it really done", "prove it", "never ran", "doesn't exist",
+"how many" and "count the", and the `reviewer` agent's claim check points at it.
+
+```bash
+git clone https://github.com/AAAA-Coalition/claude-code-discipline-skills /tmp/ccds
+git -C /tmp/ccds checkout 123b171cbb3ebdbd92c9da5b4a713a5cb8c2fc11
+cp -R /tmp/ccds/verifier-avant-affirmer ~/.claude/skills/
+cp /tmp/ccds/LICENSE-CONTENT ~/.claude/skills/verifier-avant-affirmer/
+```
+
+If SkillEvaluator reports "skillspector not installed" while `skillspector` is on `PATH`, run
+`skillspector scan "$(readlink -f ~/.claude/skills/<skill>)" --no-llm -f json` directly.
 
 ## Updating / syncing
 
