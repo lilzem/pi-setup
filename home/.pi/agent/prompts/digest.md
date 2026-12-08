@@ -16,7 +16,15 @@ Inspect before judging, so nothing already installed is re-added:
 - `~/.claude/skills`, `~/AGENTS.md`
 
 ## 3. Choose
-For each digest item, judge: real improvement for my workflow, not overlapping what I have, safe (license, no third-party hosting of my code, no secrets leaving the machine), and effort. Then call `ask_user_question` once with a multiSelect listing every item as an option, the recommended ones first and marked "(Recommended)", each description stating the concrete action (install command, or the extension/prompt/skill you would write). Do only what I select.
+For each digest item, judge: real improvement for my workflow, not overlapping what I have, safe (license, no third-party hosting of my code, no secrets leaving the machine), and effort.
+
+Before asking, share a short brief of the recommended items (skills, packages, extensions, prompts) in chat. Per item, 2–3 lines:
+- **What it is** — one sentence.
+- **Benefit to our setup** — the concrete gain, tied to what I already use (e.g. which agent, gate, prompt, or workflow step it improves or replaces), and what gap it fills.
+- **Cost / risk** — effort, overlap, or safety note, if any.
+Then one line for the not-recommended items with the reason each was dropped.
+
+Send the brief as your final reply and end the turn, so it stays visible (the question UI hides text written in the same turn). After I reply, call `ask_user_question` once with a multiSelect listing every item as an option, the recommended ones first and marked "(Recommended)", each description stating the concrete action (install command, or the extension/prompt/skill you would write). Do only what I select.
 
 ## 4. Install / build
 - Before every `pi install npm:<pkg>`, run the `npm-supply-chain-check` skill (`/skill:npm-supply-chain-check`) on that exact package and version. Install only on "no red flags found". On any other verdict, stop and show me the report.

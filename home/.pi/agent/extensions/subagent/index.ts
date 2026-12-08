@@ -29,6 +29,7 @@ import {
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
 import { createBudgetMonitor } from "./budget.ts";
+import { BUDGET_ENV, budgetEnvFor, withBudgetNote } from "./band.ts";
 
 const MAX_PARALLEL_TASKS = 8;
 const MAX_CONCURRENCY = 4;
@@ -348,6 +349,7 @@ async function runSingleAgent(
 				cwd: cwd ?? defaultCwd,
 				shell: false,
 				stdio: ["ignore", "pipe", "pipe"],
+				env: { ...process.env, [BUDGET_ENV]: budgetEnvFor({ maxTokens: agent.maxTokens, maxMinutes: agent.maxMinutes }, Date.now()) },
 			});
 			let buffer = "";
 
@@ -491,6 +493,11 @@ const SubagentParams = Type.Object({
 });
 
 export default function (pi: ExtensionAPI) {
+	pi.on("context", async (event) => {
+		const messages = withBudgetNote(event.messages, process.env[BUDGET_ENV], Date.now());
+		return messages ? { messages } : undefined;
+	});
+
 	pi.registerTool({
 		name: "subagent",
 		label: "Subagent",

@@ -16,8 +16,8 @@ interface PiJsonEvent {
   [key: string]: any;
 }
 
-const DEFAULT_MAX_TOKENS = 1_000_000;
-const DEFAULT_MAX_MINUTES = 30;
+export const DEFAULT_MAX_TOKENS = 1_000_000;
+export const DEFAULT_MAX_MINUTES = 30;
 const MAX_CONSECUTIVE_FAILURES = 5;
 const MAX_IDENTICAL_CALLS = 5;
 
@@ -30,6 +30,10 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
+export function budgetedTokens(usage: UsageDelta): number {
+  return usage.input + usage.output + usage.cacheWrite;
+}
+
 export function createBudget(limits: BudgetLimits) {
   const maxTokens = limits.maxTokens ?? DEFAULT_MAX_TOKENS;
   const maxMinutes = limits.maxMinutes ?? DEFAULT_MAX_MINUTES;
@@ -40,8 +44,7 @@ export function createBudget(limits: BudgetLimits) {
 
   return {
     recordUsage(usage: UsageDelta): string | null {
-      const delta = usage.input + usage.output + usage.cacheWrite;
-      totalTokens += delta;
+      totalTokens += budgetedTokens(usage);
 
       if (totalTokens >= maxTokens) {
         return `token limit exceeded: ${totalTokens} tokens used, limit ${maxTokens}`;

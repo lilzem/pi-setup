@@ -26,7 +26,7 @@ home/
       no-comments.ts             Rejects code comments on write
       ste-style/                 Checks replies for Simplified Technical English and requests one rewrite
       interrupt.ts               Interrupt handling
-    prompts/                     Prompt templates: scout-and-plan, implement (starts in a new git worktree), implement-and-review
+    prompts/                     Prompt templates: scout-and-plan, implement (starts in a new git worktree), implement-and-review, digest (briefs the recommended digest items and their benefit, then applies the ones you pick)
 install.sh                       Deploy this repo into $HOME
 sync.sh                          Pull live $HOME config back into this repo, then check README coverage
 tools/readme-coverage.sh         Lists extensions, agents, prompts, and packages the README does not mention
@@ -63,6 +63,11 @@ The `subagent` extension runs the roster in single, parallel, or chain mode. Eac
 a budget: 1M tokens and 30 minutes by default, overridable per agent with `maxTokens` and
 `maxMinutes` in its frontmatter. A run also stops after 5 consecutive tool failures or 5
 identical tool calls.
+
+From 50% of the budget, each subagent turn gets a `[budget]` note: YELLOW (50%), ORANGE
+(75%), or RED (90%), measured by the larger of the token share and the time share. The
+`worker` agent reacts: at ORANGE it finishes the current unit, leaves the build green, and
+writes `HANDOFF.md`, so a run ends cleanly instead of stopping mid-edit.
 
 ### Skill router
 
