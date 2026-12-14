@@ -2,7 +2,7 @@
 description: Apply today's Pi / Claude Code digest email to the pi setup, update everything, sync ~/pi-setup
 argument-hint: "[date, e.g. 'Nov 11' — defaults to today]"
 ---
-Apply the Pi / Claude Code digest to my pi setup. Target digest: ${@:-today's (the newest one)}.
+Apply the Pi / Claude Code digest to my pi setup. Target digest: ${@:-today's (the newest one)}. If I ask for missed digests, take every digest newer than the last `digest` commit in `git -C ~/pi-setup log`, and handle them as one batch: one brief, one question, one sync.
 
 ## 1. Read the digest
 - If the `mcp_gmail_*` tools are missing, call `mcp_connect` with name `gmail` first.
@@ -44,4 +44,9 @@ Run `pi list` and `pi mcp list`; confirm new items load. Remind me to run `/relo
 Run `~/pi-setup/sync.sh`. If it reports README coverage gaps, or anything user-visible was added or changed, update `~/pi-setup/README.md` to match and re-run until clean. Review `git -C ~/pi-setup status`/diff for secrets or session data (abort that file if found), then commit with a message naming the digest date and what was added/updated, and push. No approval step needed for the push.
 
 ## 8. Report
-A short table: item → action taken (installed / built / updated / skipped + reason), plus the pushed commit SHA.
+- A short table: item → action taken (installed / built / updated / skipped + reason), plus the pushed commit SHA.
+- Then present every item that was installed or built, one block per item:
+  - **What it is** — one sentence: the tool, extension, skill, prompt, or rule change.
+  - **How it benefits our setup** — the concrete gain, the agent, gate, prompt, or workflow step it changes, and the gap it closes.
+  - **How to use it** — the command, slash command, trigger phrase, or "automatic".
+- If several digests ran in one session, cover each digest's applied items.

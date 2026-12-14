@@ -25,8 +25,9 @@ home/
       auto-cleanup/              Post-task tidy pass
       no-comments.ts             Rejects code comments on write
       ste-style/                 Checks replies for Simplified Technical English and requests one rewrite
+      papercut-check/            Asks once per prompt for a papercut note when a run changed files and logged none
       interrupt.ts               Interrupt handling
-    prompts/                     Prompt templates: scout-and-plan, implement (starts in a new git worktree), implement-and-review, digest (briefs the recommended digest items and their benefit, then applies the ones you pick)
+    prompts/                     Prompt templates: scout-and-plan, implement (starts in a new git worktree), implement-and-review, digest (briefs the recommended digest items and their benefit, applies the ones you pick, then presents each applied tool: what it is, its benefit, how to use it; "missed digests" runs every digest since the last digest commit as one batch)
 install.sh                       Deploy this repo into $HOME
 sync.sh                          Pull live $HOME config back into this repo, then check README coverage
 tools/readme-coverage.sh         Lists extensions, agents, prompts, and packages the README does not mention
@@ -78,6 +79,12 @@ per session. Each suggestion is logged to `~/.pi/agent/skill-router-log.jsonl` a
 `SKILL.md` before the run settled. Use the log to delete routes that never fire or never load.
 Agents also log misleading skills, tools, or docs to `~/.pi/agent/papercuts.md` (see
 `AGENTS.md`); fix them at the next sync.
+
+A passive rule alone gets few entries, so the `papercut-check` extension adds a checkpoint
+(idea from deepsense.ai's "Harness Engineering" pattern 9). When a run changed files with
+`edit` or `write` and `papercuts.md` did not grow, it sends one hidden message after the final
+reply: log a line if something misled you, otherwise reply "No papercuts." It asks at most
+once per user prompt and does nothing inside `subagent` children (`PI_SUBAGENT_BUDGET` set).
 
 ### Skill guard
 
@@ -175,6 +182,12 @@ the skill's own commands in the main session.
 
 The `reviewer` agent runs a hands-on QA step for behavior changes: a test plan, the running app
 or API, and a pass/fail table. Docs-, test- and CI-only diffs skip it.
+
+Its claim check pins the commit (HEAD and base SHA), lists every claim before it checks any,
+and reproduces a "fixed" claim on the base version first, in a temporary detached worktree
+under `/tmp`. Each claim is PASS, FAIL or NOT CHECKED; a fix without a base reproduction is
+NOT CHECKED. Adapted from the claim-verifier role in
+[agent-prompt-book](https://github.com/anefzaoui/agent-prompt-book) (CC-BY-4.0).
 
 Optional: install [Bouncer](https://github.com/lunox-work/bouncer) (MIT, no telemetry).
 The `reviewer` agent adds a "Bouncer Proposal" when a task comes from a ticket, and the

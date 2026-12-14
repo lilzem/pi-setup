@@ -1,0 +1,11 @@
+{
+  "name": "pi-ext-papercut-check",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Asks once per prompt for a papercut note when a run changed files and logged none",
+  "main": "index.ts",
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.ts"
+  }
+}
