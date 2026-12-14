@@ -68,7 +68,15 @@ identical tool calls.
 From 50% of the budget, each subagent turn gets a `[budget]` note: YELLOW (50%), ORANGE
 (75%), or RED (90%), measured by the larger of the token share and the time share. The
 `worker` agent reacts: at ORANGE it finishes the current unit, leaves the build green, and
-writes `HANDOFF.md`, so a run ends cleanly instead of stopping mid-edit.
+ends its final reply with a `## Handoff` section (done, left, next command), so the lead gets
+the handoff in the tool result. No file is written, so parallel workers cannot overwrite each
+other. When a child still breaches the budget and is stopped, the tool result keeps the
+reason, the child's last assistant text and the files it changed, so the lead can continue
+without starting from zero.
+
+Delegation depth is 1. A `subagent` child (`PI_SUBAGENT_BUDGET` set) gets no `subagent`
+tool, so a child cannot start children, each with its own 1M-token budget. In a child,
+`ub-mode` also drops its dispatch routing and tells the child to fix flagged functions itself.
 
 ### Skill router
 

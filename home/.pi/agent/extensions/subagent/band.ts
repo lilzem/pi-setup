@@ -13,9 +13,11 @@ interface ContextMessage {
   usage?: { input?: number; output?: number; cacheWrite?: number };
 }
 
+const HANDOFF = "End it with a `## Handoff` section: what is done, what is left, and the next command to run.";
+
 const BANDS = [
-  { name: "RED", from: 0.9, advice: "Stop new work. Leave the build green and write HANDOFF.md with what is done and what is left." },
-  { name: "ORANGE", from: 0.75, advice: "Finish the current unit only, leave the build green, then write HANDOFF.md." },
+  { name: "RED", from: 0.9, advice: `Stop new work. Leave the build green and send your final reply now. ${HANDOFF}` },
+  { name: "ORANGE", from: 0.75, advice: `Finish the current unit only, leave the build green, then send your final reply. ${HANDOFF}` },
   { name: "YELLOW", from: 0.5, advice: "Prefer the smallest path to a finished, verifiable unit." },
 ] as const;
 

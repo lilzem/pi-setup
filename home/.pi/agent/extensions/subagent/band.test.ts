@@ -35,12 +35,12 @@ test("counts input, output and cacheWrite but not cacheRead", () => {
 test("uses the elapsed time when it is the larger share", () => {
   const result = withBudgetNote([user, assistant(10, 10)], env(1000, 30), minutes(24));
   assert.match(noteText(result!) ?? "", /^\[budget\] ORANGE: 80% used/);
-  assert.match(noteText(result!) ?? "", /finish the current unit.*HANDOFF\.md/i);
+  assert.match(noteText(result!) ?? "", /finish the current unit.*## Handoff/i);
 });
 
 test("adds a red note at nine tenths of the budget", () => {
   const result = withBudgetNote([user, assistant(900, 0)], env(1000, 30), minutes(0));
-  assert.match(noteText(result!) ?? "", /^\[budget\] RED: 90% used.*Stop new work.*HANDOFF\.md/);
+  assert.match(noteText(result!) ?? "", /^\[budget\] RED: 90% used.*Stop new work.*## Handoff/);
 });
 
 test("keeps the original messages and appends the note last", () => {

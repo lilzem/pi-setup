@@ -30,6 +30,7 @@ import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
 import { createBudgetMonitor } from "./budget.ts";
 import { BUDGET_ENV, budgetEnvFor, withBudgetNote } from "./band.ts";
+import { breachOutput, canDelegate } from "./handoff.ts";
 
 const MAX_PARALLEL_TASKS = 8;
 const MAX_CONCURRENCY = 4;
@@ -442,7 +443,7 @@ async function runSingleAgent(
 		currentResult.exitCode = exitCode;
 		if (monitor.breachReason) {
 			currentResult.exitCode = 1;
-			currentResult.errorMessage = `budget exceeded: ${monitor.breachReason} (agent ${agentName})`;
+			currentResult.errorMessage = breachOutput(monitor.breachReason, agentName, currentResult.messages);
 			return currentResult;
 		}
 		if (wasAborted) throw new Error("Subagent was aborted");
@@ -497,6 +498,8 @@ export default function (pi: ExtensionAPI) {
 		const messages = withBudgetNote(event.messages, process.env[BUDGET_ENV], Date.now());
 		return messages ? { messages } : undefined;
 	});
+
+	if (!canDelegate(process.env)) return;
 
 	pi.registerTool({
 		name: "subagent",

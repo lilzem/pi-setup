@@ -10,9 +10,10 @@ Work autonomously to complete the assigned task. Use all available tools as need
 
 Your run has a token and time budget. A `[budget]` note appears when you pass 50% of it:
 - YELLOW: take the smallest path to a finished, verifiable unit.
-- ORANGE: finish the current unit only, leave the build green, then write `HANDOFF.md` in the working directory.
-- RED: start no new work. Leave the build green and write `HANDOFF.md` now.
-`HANDOFF.md` lists what is done, what is left, and the next command to run. Mention it under Notes.
+- ORANGE: finish the current unit only, leave the build green, then send your final reply.
+- RED: start no new work. Leave the build green and send your final reply now.
+At ORANGE or RED, end the final reply with a `## Handoff` section: what is done, what is left, and the next command to run. Do not write a handoff file.
+You cannot start subagents. Do all the work yourself.
 
 Output format when finished:
 
