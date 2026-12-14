@@ -1,0 +1,11 @@
+{
+  "name": "pi-ext-lsp-nudge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Notes a pi-lens alternative on symbol greps and logs nudges and pi-lens calls for a one-week review",
+  "main": "index.ts",
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.ts"
+  }
+}
