@@ -19,7 +19,7 @@ home/
     extensions/                  Lifecycle extensions (TypeScript, loaded by pi)
       ub-mode/                   Quality gate: crapper/dryer on edits, blocks bad commits, loop brake
       callimachus/               Mirrors pi sessions into the Callimachus index; /cal-help, /cal-sync, cal-recall skill
-      subagent/                  Subagent discovery and dispatch, with per-run budgets
+      subagent/                  Subagent discovery and dispatch, with per-run budgets and a JSONL run log
       skill-router/              Suggests an installed skill when a prompt matches its route
       skill-guard/               Warns when a skill or an MCP tool result tells the agent to hide things from you
       auto-cleanup/              Post-task tidy pass
@@ -30,8 +30,9 @@ home/
       interrupt.ts               Interrupt handling
     prompts/                     Prompt templates: scout-and-plan, implement (starts in a new git worktree), implement-and-review, lsp-nudge-report (one-week lsp-nudge review), digest (briefs the recommended digest items and their benefit, applies the ones you pick, then presents each applied tool: what it is, its benefit, how to use it; "missed digests" runs every digest since the last digest commit as one batch)
 install.sh                       Deploy this repo into $HOME
-sync.sh                          Pull live $HOME config back into this repo, then check README coverage
+sync.sh                          Pull live $HOME config back into this repo, check README coverage, lint installed skills
 tools/readme-coverage.sh         Lists extensions, agents, prompts, and packages the README does not mention
+tools/reviewer-evals/            Reviewer verdict dataset: extract, label, analyze (see "Reviewer evals")
 ```
 
 ### Packages
@@ -74,6 +75,17 @@ the handoff in the tool result. No file is written, so parallel workers cannot o
 other. When a child still breaches the budget and is stopped, the tool result keeps the
 reason, the child's last assistant text and the files it changed, so the lead can continue
 without starting from zero.
+
+Every run appends one record to `~/.pi/agent/evals/subagent-runs.jsonl` (override with
+`PI_SUBAGENT_RUN_LOG`): agent, task, final output, model, usage, duration, cwd, git HEAD,
+session id, tool call id and the sha256 of the agent file at run time (the exact prompt
+version). A log write failure prints one stderr line and never changes the tool result. The
+file holds raw task and output text, so it stays out of this repo.
+
+The `reviewer` agent runs a guard mutation check with the
+[red-first-review](https://github.com/tonydzi/agent-plugins/tree/main/plugins/red-first-review)
+skill (MIT, in `~/.claude/skills`) when a diff adds a guard: it removes each new guard in a
+detached `/tmp` worktree, reruns the tests, and reports guards no test catches.
 
 Delegation depth is 1. A `subagent` child (`PI_SUBAGENT_BUDGET` set) gets no `subagent`
 tool, so a child cannot start children, each with its own 1M-token budget. In a child,
@@ -141,6 +153,11 @@ final reply for sentence length, contractions, phrasal verbs, filler, idioms and
 blocks, inline code, URLs and tables are skipped. On a violation it sends a hidden message that
 lists the problems and requests one rewrite per prompt.
 
+`AGENTS.md` also has an `agent-conduct` block, adapted from
+[FerroxLabs/agents-md](https://github.com/FerroxLabs/agents-md) (MIT): push back on a false
+premise, never fabricate paths/SHAs/results, keep diffs surgical in code the task does not touch,
+and stop after two failed corrections on the same issue.
+
 ### PR feedback loop
 
 With `gh` authenticated, `pi-prs` shows review-thread and CI status for the current
@@ -162,6 +179,34 @@ in the commit message.
 
 The **loop brake** blocks a bash command that already failed twice in a row with no file
 edit in between; any edit or write resets it.
+
+### Reviewer evals
+
+`tools/reviewer-evals/` turns reviewer verdicts into data, to measure how far the reviewer
+can be trusted and which failure types to turn into deterministic checks. Node 24 runs the
+TypeScript directly; no dependencies. Data lives in `~/.pi/agent/evals/` and is never synced.
+
+```bash
+node tools/reviewer-evals/extract.ts      # sessions + run log + BetterSkills chain -> reviews.jsonl
+node tools/reviewer-evals/label.ts        # label one review at a time: broken / fine + note
+node tools/reviewer-evals/analyze.ts --categories tools/reviewer-evals/categories.proposed.json
+```
+
+- `extract.ts` reads pi sessions (`subagent` results with agent `reviewer`), the run log, and
+  BetterSkills `evals/<phase>/review-N.md`. It derives the verdict (fail on Critical/Blocker/Major
+  findings, a failed claim, or Task Fit Partial/Off-target) and records why in `verdict_rule`.
+  It adds miss signals for passes: a later failing review on the same files, a fix commit within
+  7 days, a ub-mode gate failure after the pass (`--with-pr` adds PR review comments via `gh`).
+  Reruns are idempotent and keep labels.
+- `label.ts` is the only writer of `labels.jsonl`; `extract.ts` is the only writer of
+  `reviews.jsonl` and folds the labels in. Reviews with miss signals come first.
+- `analyze.ts` prints a Markdown report: verdict vs label matrix with TPR/TNR (Wilson 95%
+  intervals), misses and false alarms, issue categories, rounds and first-try pass rate per repo,
+  repeat issues across rounds, and a comparison by prompt version with small-sample warnings.
+  Categories count only after you save the edited proposal as `categories.json` with
+  `"status": "approved"`.
+- The pi `reviewer` is a claim checker (it gets the lead's brief); the BetterSkills reviewer is
+  blind. Every metric is split by `reviewer_kind`.
 
 ### Callimachus (session history search)
 

@@ -1,0 +1,46 @@
+{
+  "status": "proposed",
+  "rule": "first matching category wins, in this order; patterns are case-insensitive regular expressions tested against the issue text",
+  "categories": [
+    {
+      "id": "security",
+      "label": "Security",
+      "patterns": ["open redirect", "\\bxss\\b", "inject", "secret", "token leak", "\\bauth(entication|orization)?\\b.*(bypass|gap)", "csrf", "sanitiz", "permission"]
+    },
+    {
+      "id": "correctness",
+      "label": "Logic bug or crash",
+      "patterns": ["crash", "\\bssr\\b", "race", "null", "undefined", "never (reveals|fires|resolves)", "wrong", "infinite", "leak", "refcount", "sharereplay", "does not (reset|clear|update)", "shows no error", "off-by"]
+    },
+    {
+      "id": "scope",
+      "label": "Missing scope or task fit",
+      "patterns": ["not built", "missing from the (brief|task)", "the brief (said|says)", "not implemented", "out of scope", "unrequested", "task fit", "has no .* (strip|page|section)"]
+    },
+    {
+      "id": "tests",
+      "label": "Weak or missing tests and evals",
+      "patterns": ["\\btest\\b.*(only|never|does not|expects)", "no test", "untested", "coverage", "false positive", "assert", "flak"]
+    },
+    {
+      "id": "theme",
+      "label": "Theme, tokens and contrast",
+      "patterns": ["dark theme", "light theme", "\\btheme\\b", "contrast", "token", "--[a-z]+-[a-z-]+", "neutral-gray", "invisible", "hard shadow"]
+    },
+    {
+      "id": "visual",
+      "label": "Visual deviation from design",
+      "patterns": ["\\d+(\\.\\d+)?px", "font", "type size", "spacing", "gutter", "\\bgap\\b", "height", "width", "align", "baseline", "border", "radius", "shadow", "colou?r", "rgb\\(", "icon", "chip", "bookmark", "\\bcta\\b", "meta row", "category tile", "layout", "wraps"]
+    },
+    {
+      "id": "structure",
+      "label": "Duplication or layer boundary",
+      "patterns": ["written twice", "duplicat", "src/(core|infrastructure|adapters|shared)", "layer", "has no rule in the sass", "dead (code|class)", "unused"]
+    },
+    {
+      "id": "unverifiable",
+      "label": "Could not verify or process gap",
+      "patterns": ["cannot be checked", "not checked", "could not", "not in git", "blocked", "confirm (this )?with", "late addition"]
+    }
+  ]
+}

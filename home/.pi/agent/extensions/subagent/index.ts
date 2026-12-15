@@ -31,6 +31,8 @@ import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
 import { createBudgetMonitor } from "./budget.ts";
 import { BUDGET_ENV, budgetEnvFor, withBudgetNote } from "./band.ts";
 import { breachOutput, canDelegate } from "./handoff.ts";
+import { appendRunRecord, runLogPath } from "./run-log.ts";
+import { readAgentSha, readGitHead, runAndLog, type RunLogMeta } from "./logged-run.ts";
 
 const MAX_PARALLEL_TASKS = 8;
 const MAX_CONCURRENCY = 4;
@@ -464,6 +466,26 @@ async function runSingleAgent(
 	}
 }
 
+async function runLogged(
+	meta: RunLogMeta,
+	...args: Parameters<typeof runSingleAgent>
+): Promise<SingleResult> {
+	const [defaultCwd, , agents, agentName, task, cwd] = args;
+	const agent = agents.find((a) => a.name === agentName);
+	const effectiveCwd = cwd ?? defaultCwd;
+	const [agentSha256, gitHead] = await Promise.all([readAgentSha(agent?.filePath), readGitHead(effectiveCwd)]);
+	return runAndLog({
+		meta,
+		cwd: effectiveCwd,
+		agentFile: agent?.filePath,
+		agentSha256,
+		gitHead,
+		run: () => runSingleAgent(...args),
+		finalOutput: (result) => getFinalOutput(result.messages),
+		append: (record) => appendRunRecord(record, runLogPath()),
+	});
+}
+
 const TaskItem = Type.Object({
 	agent: Type.String({ description: "Name of the agent to invoke" }),
 	task: Type.String({ description: "Task to delegate to the agent" }),
@@ -512,7 +534,8 @@ export default function (pi: ExtensionAPI) {
 		].join(" "),
 		parameters: SubagentParams,
 
-		async execute(_toolCallId, params, signal, onUpdate, ctx) {
+		async execute(toolCallId, params, signal, onUpdate, ctx) {
+			const logMeta = { sessionId: ctx.sessionManager?.getSessionId?.(), toolCallId };
 			const agentScope: AgentScope = params.agentScope ?? "user";
 			const dispatchDefaults: DispatchDefaults = {
 				model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
@@ -602,7 +625,8 @@ export default function (pi: ExtensionAPI) {
 							}
 						: undefined;
 
-					const result = await runSingleAgent(
+					const result = await runLogged(
+						{ ...logMeta, mode: "chain", index: i },
 						ctx.cwd,
 						dispatchDefaults,
 						agents,
@@ -675,7 +699,8 @@ export default function (pi: ExtensionAPI) {
 				};
 
 				const results = await mapWithConcurrencyLimit(params.tasks, MAX_CONCURRENCY, async (t, index) => {
-					const result = await runSingleAgent(
+					const result = await runLogged(
+						{ ...logMeta, mode: "parallel", index },
 						ctx.cwd,
 						dispatchDefaults,
 						agents,
@@ -718,7 +743,8 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			if (params.agent && params.task) {
-				const result = await runSingleAgent(
+				const result = await runLogged(
+					{ ...logMeta, mode: "single", index: 0 },
 					ctx.cwd,
 					dispatchDefaults,
 					agents,
