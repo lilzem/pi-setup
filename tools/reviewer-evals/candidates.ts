@@ -228,7 +228,8 @@ export function main(argv: string[]): void {
     similarity: values.similarity === undefined ? undefined : Number(values.similarity),
   });
   const reports = ruleReports(records, registries);
-  const text = values.json ? `${JSON.stringify({ ...found, rules: reports }, null, 2)}\n` : render(found, reports, registries);
+  const withBriefs = { ...found, candidates: found.candidates.map((c) => ({ ...c, brief: brief(c, registries) })) };
+  const text = values.json ? `${JSON.stringify({ ...withBriefs, rules: reports }, null, 2)}\n` : render(found, reports, registries);
   if (values.out) writeFileSync(values.out, text);
   else process.stdout.write(text);
 }

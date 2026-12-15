@@ -27,6 +27,7 @@ home/
       ste-style/                 Checks replies for Simplified Technical English and requests the corrected sentences
       papercut-check/            Asks once per prompt for a papercut note when a run changed files and logged none
       lsp-nudge/                 Notes the pi-lens alternative on symbol greps; logs nudges and pi-lens calls; review reminder
+      eval-targets/              After a reviewer subagent run, refreshes reviewer-eval data and announces new eval targets (/eval-targets)
       interrupt.ts               Interrupt handling
     prompts/                     Prompt templates: scout-and-plan, implement (starts in a new git worktree), implement-and-review, lsp-nudge-report (one-week lsp-nudge review), digest (briefs the recommended digest items and their benefit, applies the ones you pick, then presents each applied tool: what it is, its benefit, how to use it; "missed digests" runs every digest since the last digest commit as one batch)
 install.sh                       Deploy this repo into $HOME
@@ -221,6 +222,14 @@ node tools/reviewer-evals/candidates.ts   # new eval targets from reviewer issue
   `too early` (needs 5 reviews after shipping).
 - The pi `reviewer` is a claim checker (it gets the lead's brief); the BetterSkills reviewer is
   blind. Every metric is split by `reviewer_kind`.
+- The `eval-targets` extension runs after each successful `reviewer` subagent call (not in subagent
+  children). It runs `extract.ts` then `candidates.ts --json` in the background, one refresh at a time,
+  and caches the result in `~/.pi/agent/evals/candidates-last.json`. A candidate is new when its stable key
+  (`repo|area|checkType`, or `repo|checkType|id` without an area) is not in `~/.pi/agent/evals/candidates-seen.json`.
+  New ones show a notification and the footer `eval targets: <n> new`; a failed refresh shows
+  `eval targets: refresh failed` and logs to `~/.pi/agent/evals/eval-targets.log`. `/eval-targets` lists
+  the candidates (new first), marks them seen, and clears the footer. Env vars: `PI_REVIEWER_EVALS_DIR`
+  (tools dir), `PI_EVAL_TARGETS_STATE` (seen file).
 
 ### Callimachus (session history search)
 

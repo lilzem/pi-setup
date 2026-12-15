@@ -186,6 +186,7 @@ test("main writes identical output on two runs, md and json", () => {
   const json = run(["--json"], "a.json");
   assert.equal(json, run(["--json"], "b.json"));
   assert.equal(JSON.parse(json).candidates.length, 1);
+  assert.match(JSON.parse(json).candidates[0].brief, /^Build a lint check for .* add the rule to .*reg\.json/);
 });
 
 const emptyFound = { candidates: [], covered: {}, noise: {} };

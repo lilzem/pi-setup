@@ -1,0 +1,11 @@
+{
+  "name": "pi-ext-eval-targets",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Refreshes reviewer-eval candidates after reviewer runs and announces new targets",
+  "main": "index.ts",
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.ts"
+  }
+}
