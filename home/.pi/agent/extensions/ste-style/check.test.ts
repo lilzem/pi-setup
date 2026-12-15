@@ -47,9 +47,10 @@ test("matches banned terms as whole words only", () => {
 	assert.deepEqual(findViolations("The product and the adjustment are ready."), []);
 });
 
-test("formatFeedback lists each violation and asks for a rewrite", () => {
+test("formatFeedback lists each violation and asks only for the corrected sentences", () => {
 	const feedback = formatFeedback(findViolations("I'm here."));
 	assert.match(feedback, /Simplified Technical English/);
 	assert.match(feedback, /"I'm"/);
-	assert.match(feedback, /Rewrite/);
+	assert.match(feedback, /only the corrected sentences/);
+	assert.doesNotMatch(feedback, /complete reply/);
 });

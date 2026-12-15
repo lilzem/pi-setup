@@ -17,6 +17,7 @@ import {
   main,
   missSignals,
   repeats,
+  report,
   versions,
   wilson,
 } from "./analyze.ts";
@@ -363,4 +364,27 @@ test("versions count labeled records with misses and false alarms and drop the w
   assert.match(text, /\| v1 \| 20 \| 20 \| 55\.0% .* \| 66\.7% .* \(6\/9\) \| 54\.5% .* \(6\/11\) \|/);
   assert.doesNotMatch(text, /sample too small/);
   assert.match(text, /No warnings\./);
+});
+
+test("report ends with a target candidates section that points to candidates.ts", () => {
+  const records = ["a", "b", "c"].map((x) => rec({ issues: [`useEffect at src/a.ts:1 ignores errors entirely ${x}`] }));
+  const text = report(records, null, []);
+  assert.match(text, /## 8\. Target candidates/);
+  assert.match(text, /- [0-9a-f]{10} \| org\/a \| - \| 3 reviews \| 0 repeats \| score 3 \| lint/);
+  assert.match(text, /candidates\.ts/);
+});
+
+test("target candidates section says none for an empty dataset", () => {
+  assert.match(report([], null, []), /## 8\. Target candidates\n\nNo candidates\./);
+});
+
+test("main accepts repeatable --registry flags", () => {
+  const dir = mkdtempSync(join(tmpdir(), "an-"));
+  const reviews = join(dir, "r.jsonl");
+  writeFileSync(reviews, `${JSON.stringify(labeled("fail", "broken"))}\n`);
+  const registry = join(dir, "g.json");
+  writeFileSync(registry, JSON.stringify({ schema: 1, repo: "org/a", rules: [], noise: [] }));
+  const out = join(dir, "o.md");
+  main(["--reviews", reviews, "--categories", join(dir, "none.json"), "--registry", registry, "--registry", registry, "--out", out]);
+  assert.match(readFileSync(out, "utf8"), /## 8\. Target candidates/);
 });

@@ -129,6 +129,6 @@ export function formatFeedback(violations: Violation[]): string {
 	return [
 		"Your last reply broke the Simplified Technical English (ASD-STE100) rules:",
 		...violations.map(describe),
-		"Rewrite the complete reply in Simplified Technical English. Keep the same facts, code, commands and paths. Do not mention this check.",
+		"Do not repeat the reply. Send only the corrected sentences, each on its own line, in Simplified Technical English. Keep the same facts, code, commands and paths. Do not mention this check.",
 	].join("\n");
 }

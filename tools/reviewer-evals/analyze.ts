@@ -2,8 +2,11 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { findCandidates } from "./candidates.ts";
 import { parseJsonl } from "./merge.ts";
 import type { ReviewRecord } from "./record.ts";
+import { loadRegistries, registryPaths } from "./registry.ts";
+import type { Registry } from "./registry.ts";
 
 export type Rec = Omit<ReviewRecord, "miss_signals"> & { miss_signals?: unknown[] };
 export type Category = { id: string; label: string; patterns: string[] };
@@ -393,7 +396,23 @@ function versionsFor(records: Rec[]): string {
 
 export const versions = (records: Rec[]): string => `## 7. By reviewer_prompt_version\n\n${perKind(records, versionsFor)}`;
 
-export function report(records: Rec[], categories: CategoryFile | null): string {
+const TOP_CANDIDATES = 5;
+
+export function targetCandidates(records: Rec[], registries: Registry[]): string {
+  const { candidates } = findCandidates(records, registries, {});
+  const lines = candidates
+    .slice(0, TOP_CANDIDATES)
+    .map((c) => `- ${c.id} | ${c.repos.join(", ")} | ${c.area ?? "-"} | ${c.reviews} reviews | ${c.repeats} repeats | score ${c.score} | ${c.checkType}`);
+  return [
+    "## 8. Target candidates",
+    "",
+    ...(lines.length === 0 ? ["No candidates."] : lines),
+    "",
+    "Run candidates.ts for the full list, build briefs, registry coverage, and rule effect.",
+  ].join("\n");
+}
+
+export function report(records: Rec[], categories: CategoryFile | null, registries: Registry[] = []): string {
   return [
     definitions(),
     coverage(records),
@@ -403,6 +422,7 @@ export function report(records: Rec[], categories: CategoryFile | null): string 
     repeats(records),
     missSignals(records),
     versions(records),
+    targetCandidates(records, registries),
   ].join("\n\n") + "\n";
 }
 
@@ -412,11 +432,12 @@ export function main(argv: string[]): void {
     options: {
       reviews: { type: "string", default: join(homedir(), ".pi/agent/evals/reviews.jsonl") },
       categories: { type: "string", default: "tools/reviewer-evals/categories.json" },
+      registry: { type: "string", multiple: true, default: [] },
       out: { type: "string" },
     },
   });
   const records = parseJsonl<Rec>(readFileSync(values.reviews, "utf8"));
-  const text = report(records, loadCategories(values.categories));
+  const text = report(records, loadCategories(values.categories), loadRegistries(registryPaths(values.registry)));
   if (values.out) writeFileSync(values.out, text);
   else process.stdout.write(text);
 }

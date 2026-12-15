@@ -24,7 +24,7 @@ home/
       skill-guard/               Warns when a skill or an MCP tool result tells the agent to hide things from you
       auto-cleanup/              Post-task tidy pass
       no-comments.ts             Rejects code comments on write
-      ste-style/                 Checks replies for Simplified Technical English and requests one rewrite
+      ste-style/                 Checks replies for Simplified Technical English and requests the corrected sentences
       papercut-check/            Asks once per prompt for a papercut note when a run changed files and logged none
       lsp-nudge/                 Notes the pi-lens alternative on symbol greps; logs nudges and pi-lens calls; review reminder
       interrupt.ts               Interrupt handling
@@ -32,7 +32,7 @@ home/
 install.sh                       Deploy this repo into $HOME
 sync.sh                          Pull live $HOME config back into this repo, check README coverage, lint installed skills
 tools/readme-coverage.sh         Lists extensions, agents, prompts, and packages the README does not mention
-tools/reviewer-evals/            Reviewer verdict dataset: extract, label, analyze (see "Reviewer evals")
+tools/reviewer-evals/            Reviewer verdict dataset: extract, label, analyze, candidates, registries (see "Reviewer evals")
 ```
 
 ### Packages
@@ -151,7 +151,8 @@ word for one meaning. Code, commands and paths stay unchanged.
 The `ste-style` extension enforces it. It adds the rule to the system prompt and checks each
 final reply for sentence length, contractions, phrasal verbs, filler, idioms and slang. Code
 blocks, inline code, URLs and tables are skipped. On a violation it sends a hidden message that
-lists the problems and requests one rewrite per prompt.
+lists the problems and asks, once per prompt, for only the corrected sentences (not a repeat of
+the whole reply).
 
 `AGENTS.md` also has an `agent-conduct` block, adapted from
 [FerroxLabs/agents-md](https://github.com/FerroxLabs/agents-md) (MIT): push back on a false
@@ -190,6 +191,7 @@ TypeScript directly; no dependencies. Data lives in `~/.pi/agent/evals/` and is 
 node tools/reviewer-evals/extract.ts      # sessions + run log + BetterSkills chain -> reviews.jsonl
 node tools/reviewer-evals/label.ts        # label one review at a time: broken / fine + note
 node tools/reviewer-evals/analyze.ts --categories tools/reviewer-evals/categories.proposed.json
+node tools/reviewer-evals/candidates.ts   # new eval targets from reviewer issues (--json, --registry p, --min-reviews n)
 ```
 
 - `extract.ts` reads pi sessions (`subagent` results with agent `reviewer`), the run log, and
@@ -205,6 +207,18 @@ node tools/reviewer-evals/analyze.ts --categories tools/reviewer-evals/categorie
   repeat issues across rounds, and a comparison by prompt version with small-sample warnings.
   Categories count only after you save the edited proposal as `categories.json` with
   `"status": "approved"`.
+- `candidates.ts` clusters reviewer issues (token similarity, shared area key, or a repeat across
+  rounds), drops noise and issues a registry rule already covers, and classifies each candidate
+  as `design-eval`, `lint`, `eval-script`, or `reviewer-only`. Output: a score-sorted table, a
+  build brief per candidate, coverage and noise counts, and the effect of each shipped rule.
+  `analyze.ts` prints the top 5 as section 8.
+- A target registry is JSON: `{ "schema": 1, "repo": "<owner/name>|*", "rules": [{ "id", "kind":
+  "design-eval|lint|eval-script|ast-grep", "where", "covers": [regex], "shipped": "<ISO date>" }],
+  "noise": [{ "pattern", "reason" }] }`. `targets.json` is generic (`*`); `registries/*.json` apply
+  to one repo. Pass more with `--registry <path>` (repeatable).
+- Loop: extract -> candidates -> approve one -> build the check from its brief -> add a rule to the
+  registry (covers + shipped date) -> the Rule effect table says `working`, `not working`, or
+  `too early` (needs 5 reviews after shipping).
 - The pi `reviewer` is a claim checker (it gets the lead's brief); the BetterSkills reviewer is
   blind. Every metric is split by `reviewer_kind`.
 

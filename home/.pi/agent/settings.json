@@ -24,7 +24,7 @@
     "npm:pi-freehand@0.1.0"
   ],
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.6.1",
+    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.6.2",
     "{\"source\":\"npm:@yefengr/pi-worktree\",\"scope\":\"user\"}": "0.5.1",
     "{\"source\":\"npm:pi-freehand@0.1.0\",\"scope\":\"user\"}": "0.1.0"
   },
