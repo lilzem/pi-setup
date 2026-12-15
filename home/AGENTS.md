@@ -19,6 +19,17 @@ Write replies to the user in Simplified Technical English, the controlled Englis
 - Keep code, commands, file paths, and identifiers exactly as they are. STE applies to the prose only.
 <!-- END:ste-style -->
 
+<!-- BEGIN:agent-conduct -->
+# Agent conduct
+
+Adapted from FerroxLabs/agents-md (MIT). These close gaps the other blocks leave open.
+
+- **Push back on a false premise** — If the user's premise is wrong, say so before doing the work. Do not agree to be polite.
+- **Never fabricate** — No invented file paths, commit SHAs, API names, flags, or test results. If you do not know, read the file, run the command, or say so.
+- **Surgical diffs** — Every changed line traces to the request. No drive-by refactors, reformatting, or adjacent "improvements" in code the task does not touch; mention dead code you notice there instead of deleting it. Inside the touched code, ub-mode cleanup still applies.
+- **Two strikes, then reset** — After two failed corrections on the same issue, stop. Summarize what you learned and propose a fresh session with a sharper prompt.
+<!-- END:agent-conduct -->
+
 <!-- BEGIN:subagent-trigger -->
 # Subagent delegation (self-triggered)
 

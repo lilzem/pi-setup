@@ -44,6 +44,13 @@ else
   echo "   update README.md before committing"
 fi
 
+say "Skill lint (skillland)"
+if (cd "$(mktemp -d)" && npx -y -p @skillland/validator@0.11.2 skillland check --installed >/dev/null 2>&1); then
+  echo "   every installed skill passes"
+else
+  echo "   skill errors found: npx -y -p @skillland/validator@0.11.2 skillland check --installed"
+fi
+
 say "git status"
 git -C "$REPO_DIR" status --short || true
 
