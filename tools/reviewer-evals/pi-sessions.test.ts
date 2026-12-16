@@ -169,3 +169,84 @@ test("sessionEvents tolerates message entries without a message and subagent res
   ].join("\n");
   assert.deepEqual(sessionEvents(text), [{ ts: "2026-01-01T00:00:02Z", text: "", reviewer: false }]);
 });
+
+const assistant = (text: string, ts: string) =>
+  j({ type: "message", timestamp: ts, message: { role: "assistant", content: [{ type: "text", text }] } });
+
+test("subagent result from another agent counts as a review when it ends with a verdict marker", () => {
+  const text = [header, user("go", "t1"), reviewResult("tc1", "t2", [result("check", "notes\nVERDICT: PASS\n", { agent: "worker" })])].join("\n");
+  assert.equal(scanSession(text).reviews.length, 1);
+});
+
+test("subagent result from another agent is not a review without role or marker", () => {
+  const text = [header, user("go", "t1"), reviewResult("tc1", "t2", [result("fix it", "done", { agent: "worker" })])].join("\n");
+  assert.equal(scanSession(text).reviews.length, 0);
+});
+
+test("top-level session with a reviewer role prompt is one review", () => {
+  const text = [header, user("You are a BLIND visual reviewer. Judge it.", "t1"), assistant("looks off", "t2"), assistant("final\nVERDICT: FAIL", "t3")].join("\n");
+  const reviews = scanSession(text).reviews;
+  assert.equal(reviews.length, 1);
+  assert.deepEqual(
+    { sessionId: reviews[0].sessionId, cwd: reviews[0].cwd, toolCallId: reviews[0].toolCallId, index: reviews[0].index, task: reviews[0].task, output: reviews[0].output, ts: reviews[0].ts },
+    { sessionId: "sess1", cwd: "/work/app", toolCallId: "session", index: 0, task: "You are a BLIND visual reviewer. Judge it.", output: "final\nVERDICT: FAIL", ts: "t3" },
+  );
+});
+
+test("top-level session ending with a verdict marker is a review", () => {
+  const text = [header, user("look at the PR", "t1"), assistant("VERDICT: PASS", "t2")].join("\n");
+  assert.equal(scanSession(text).reviews.length, 1);
+});
+
+test("top-level fix and triage sessions are not reviews", () => {
+  const fix = [header, user("Fresh session. Read these blind review files and fix the findings", "t1"), assistant("fixed", "t2")].join("\n");
+  const triage = [header, user("You are the TRIAGE step (no code changes). Read these blind review files", "t1"), assistant("plan", "t2")].join("\n");
+  assert.equal(scanSession(fix).reviews.length, 0);
+  assert.equal(scanSession(triage).reviews.length, 0);
+});
+
+test("top-level session without an assistant reply is not a review", () => {
+  const text = [header, user("You are the reviewer.", "t1")].join("\n");
+  assert.equal(scanSession(text).reviews.length, 0);
+});
+
+const costed = (text: string, cost: number, ts: string) =>
+  j({ type: "message", timestamp: ts, message: { role: "assistant", model: "m", usage: { cost: { total: cost } }, content: [{ type: "text", text }] } });
+
+test("top-level review is the final turn: last user prompt, its cost, final reply ts", () => {
+  const text = [
+    header,
+    user("You are the reviewer. Plan.", "t1"),
+    costed("plan", 1, "t2"),
+    user("commit and push", "t3"),
+    costed("pushed\nVERDICT: PASS", 0.5, "t4"),
+  ].join("\n");
+  const [review] = scanSession(text).reviews;
+  assert.deepEqual({ task: review.task, costUsd: review.costUsd, ts: review.ts }, { task: "commit and push", costUsd: 0.5, ts: "t4" });
+});
+
+test("a long normal session whose first prompt is a reviewer role is not a review", () => {
+  const text = [header, user("You are the reviewer. Plan.", "t1"), costed("plan", 1, "t2"), user("commit and push", "t3"), costed("pushed", 0.5, "t4")].join("\n");
+  assert.equal(scanSession(text).reviews.length, 0);
+});
+
+test("top-level review counts assistant cost after the last user message, including tool-only turns", () => {
+  const text = [header, user("You are the reviewer.", "t1"), costed("VERDICT: PASS", 1, "t2"), assistantCall("bash", {}, "t3")].join("\n");
+  assert.equal(scanSession(text).reviews[0].costUsd, 1);
+});
+
+test("top-level session whose final turn ran a subagent review yields only the subagent review", () => {
+  const text = [header, user("check it", "t1"), reviewResult("tc1", "t2", [result("Review", "ok")]), assistant("VERDICT: PASS", "t3")].join("\n");
+  const reviews = scanSession(text).reviews;
+  assert.deepEqual(reviews.map((r) => r.toolCallId), ["tc1"]);
+});
+
+test("a subagent review in an earlier turn does not hide the top-level review of the final turn", () => {
+  const text = [header, user("check it", "t1"), reviewResult("tc1", "t2", [result("Review", "ok")]), user("again", "t3"), assistant("VERDICT: PASS", "t4")].join("\n");
+  assert.deepEqual(scanSession(text).reviews.map((r) => r.toolCallId), ["tc1", "session"]);
+});
+
+test("sessionEvents flags subagent results that are reviews by marker", () => {
+  const text = [header, reviewResult("tc1", "t2", [result("check", "VERDICT: PASS\n", { agent: "worker" })])].join("\n");
+  assert.equal(sessionEvents(text)[0].reviewer, true);
+});

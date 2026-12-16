@@ -29,13 +29,13 @@ export default function steStyleExtension(pi: ExtensionAPI) {
 	});
 
 	pi.on("turn_end", async (event, ctx) => {
-		if (rewriteRequested || event.outcome !== "completed" || event.toolResults.length > 0) return undefined;
+		if (!ctx.hasUI || rewriteRequested || event.outcome !== "completed" || event.toolResults.length > 0) return undefined;
 
 		const violations = findViolations(replyText((event.message as { content: TextPart[] }).content));
 		if (violations.length === 0) return undefined;
 
 		rewriteRequested = true;
-		if (ctx.hasUI) ctx.ui.notify(`STE: ${violations.length} violation(s), requesting a rewrite`, "warning");
+		ctx.ui.notify(`STE: ${violations.length} violation(s), requesting a rewrite`, "warning");
 		return {
 			entries: [
 				...event.entries,

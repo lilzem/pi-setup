@@ -140,3 +140,9 @@ current branch; its footer shows review-thread and CI status.
 - Never claim a SHA you didn't push, never merge or close the PR, never loop/poll yourself.
   If blocked, say so and leave the thread unresolved.
 <!-- END:pr-feedback -->
+
+<!-- BEGIN:review-marker -->
+# Review verdict marker
+
+When your task is to review or judge work (code, UI, design, a PR, another agent's output), end your final reply with exactly one line: `VERDICT: PASS` or `VERDICT: FAIL`. Write nothing after it.
+<!-- END:review-marker -->

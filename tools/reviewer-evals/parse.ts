@@ -1,3 +1,4 @@
+import { reviewMarker } from "./review-detect.ts";
 export type Verdict = "pass" | "fail";
 
 export type ReviewParse = {
@@ -198,9 +199,8 @@ export function parseBetterskillsReview(
   statusVerdict: Verdict | null,
 ): { verdict: Verdict; verdictRule: string[]; issues: string[] } {
   const issues = failRows(md);
-  const line = /^VERDICT:\s*(PASS|FAIL)\s*$/im.exec(md);
-  if (line) {
-    const verdict = line[1].toLowerCase() as Verdict;
+  const verdict = reviewMarker(md);
+  if (verdict) {
     return { verdict, verdictRule: [`verdict-line:${verdict}`], issues };
   }
   if (statusVerdict) return { verdict: statusVerdict, verdictRule: [`chain-status:${statusVerdict}`], issues };

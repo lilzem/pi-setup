@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
 import { firstLine, parseBetterskillsReview, parseReviewOutput, repoFromRemote } from "./parse.ts";
-import type { Verdict } from "./parse.ts";
+import type { ReviewParse, Verdict } from "./parse.ts";
+import { reviewMarker } from "./review-detect.ts";
 import type { AfterEvent, PiReview, SessionScan } from "./sources/pi-sessions.ts";
+import { TOP_LEVEL_CALL_ID } from "./sources/pi-sessions.ts";
 import type { RunLogEntry } from "./sources/run-log.ts";
 import type { MissSignal } from "./signals.ts";
 
@@ -14,7 +16,7 @@ export type GitPort = {
 
 export type ReviewRecord = {
   review_id: string;
-  source: "pi-subagent" | "betterskills-chain";
+  source: "pi-subagent" | "pi-session" | "betterskills-chain";
   reviewer_kind: "claim-check" | "blind";
   session_id: string | null;
   ts: string;
@@ -113,17 +115,27 @@ function withRunLog(review: PiReview, log: RunLogEntry | null): PiReview {
 
 function promptIdentityFor(review: PiReview, log: RunLogEntry | null, ctx: Context): PromptIdentity | null {
   if (log?.agentSha256) return { version: `sha:${log.agentSha256.slice(0, 8)}`, commit: null };
+  if (isTopLevel(review)) return { version: contentVersion(review.task), commit: null };
   return ctx.promptAt(review.ts);
+}
+
+const isTopLevel = (review: PiReview) => review.toolCallId === TOP_LEVEL_CALL_ID;
+
+const sourceOf = (review: PiReview): ReviewRecord["source"] => (isTopLevel(review) ? "pi-session" : "pi-subagent");
+
+function withMarker(parsed: ReviewParse, output: string): ReviewParse {
+  const marker = reviewMarker(output);
+  return marker ? { ...parsed, verdict: marker, verdictRule: [`marker-line:${marker}`] } : parsed;
 }
 
 export function buildPiRecord(raw: PiReview, log: RunLogEntry | null, ctx: Context): ReviewRecord {
   const review = withRunLog(raw, log);
-  const parsed = parseReviewOutput(review.output);
+  const parsed = withMarker(parseReviewOutput(review.output), review.output);
   const edit = humanEditFor(parsed.verdict, review, parsed.files);
   const prompt = promptIdentityFor(review, log, ctx);
   return {
     review_id: piReviewId(review.sessionId, review.toolCallId, review.index),
-    source: "pi-subagent",
+    source: sourceOf(review),
     reviewer_kind: "claim-check",
     session_id: review.sessionId,
     ts: review.ts,

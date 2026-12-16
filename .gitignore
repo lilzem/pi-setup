@@ -17,3 +17,4 @@ home/.pi/agent/bin/
 **/target/coverage/
 **/.metrics/
 /coverage/
+**/coverage/

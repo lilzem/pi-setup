@@ -4,7 +4,7 @@ import {
 	candidateKey,
 	createSingleFlight,
 	formatCandidates,
-	isReviewerCall,
+	isReviewerCall as isReviewerCallWith,
 	markSeen,
 	newCandidates,
 	parseCandidatesJson,
@@ -114,6 +114,8 @@ test("single flight recovers after a failing job", async () => {
 	await run();
 	assert.equal(runs, 2);
 });
+
+const isReviewerCall = (event: any) => isReviewerCallWith(event, (r) => r.agent === "reviewer");
 
 const call = (results: unknown, isError = false) => ({ toolName: "subagent", isError, result: { details: { results } } });
 

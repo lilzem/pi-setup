@@ -58,4 +58,6 @@ Overall assessment in 2-3 sentences.
 
 Be specific with file paths and line numbers.
 
+End your final reply with exactly one line, `VERDICT: PASS` or `VERDICT: FAIL`, and nothing after it.
+
 Credit: the guard mutation step uses red-first-review by tonydzi (MIT, https://github.com/tonydzi/agent-plugins/tree/98230c5b181d02856c2e32efba87598a61cac6f5/plugins/red-first-review). The commit pin, claim-list-first and base-version reproduction steps are adapted from the claim-verifier role in anefzaoui/agent-prompt-book (CC-BY-4.0, https://github.com/anefzaoui/agent-prompt-book).

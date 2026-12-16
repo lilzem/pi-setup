@@ -1,3 +1,7 @@
+import { isReview, isReviewResult, lastAssistantText, textOf } from "../review-detect.ts";
+
+export const TOP_LEVEL_CALL_ID = "session";
+
 export type AfterEvent = { kind: "user" } | { kind: "edit"; path: string } | { kind: "activity" };
 
 export type PiReview = {
@@ -40,18 +44,6 @@ type Entry = { type?: string; id?: string; cwd?: string; timestamp?: string; nam
 const EDIT_TOOLS = new Set(["edit", "write"]);
 
 const items = (content: unknown): Item[] => (Array.isArray(content) ? (content as Item[]) : []);
-
-const textOf = (content: unknown): string =>
-  items(content)
-    .filter((i) => i.type === "text" && typeof i.text === "string")
-    .map((i) => i.text)
-    .join("");
-
-function lastAssistantText(messages: unknown): string {
-  const list = Array.isArray(messages) ? (messages as Message[]) : [];
-  const last = [...list].reverse().find((m) => m.role === "assistant");
-  return last ? textOf(last.content) : "";
-}
 
 function afterEventsOf(message: Message): AfterEvent[] {
   if (message.role === "user") return [{ kind: "user" }];
@@ -105,22 +97,72 @@ export function scanSession(text: string): SessionScan {
   const scan = emptyScan();
   let loop = 0;
   let open: PiReview[] = [];
+  let turn: Turn = newTurn("");
+  let final: FinalReply | null = null;
   for (const entry of parseEntries(text)) {
     applyMeta(scan, entry);
     const message = entry.message;
     if (entry.type !== "message" || !message) continue;
-    if (message.role === "user") loop = 0;
-    noteMessage(scan, message);
-    const found = reviewsIn(message, scan, entry.timestamp ?? "", loop);
-    if (found.length === 0) {
-      for (const review of open) review.after?.push(...afterEventsOf(message));
-      continue;
+    if (message.role === "user") {
+      loop = 0;
+      turn = newTurn(textOf(message.content));
     }
+    noteMessage(scan, message);
+    noteCost(turn, message);
+    final = noteFinal(final, message, entry.timestamp ?? "", turn);
+    const found = reviewsIn(message, scan, entry.timestamp ?? "", loop);
     loop += found.length;
-    scan.reviews.push(...found);
-    open = found;
+    if (found.length > 0) turn.reviewed = true;
+    open = trackReviews(scan, message, found, open);
   }
+  addTopLevelReview(scan, final);
   return scan;
+}
+
+function trackReviews(scan: SessionScan, message: Message, found: PiReview[], open: PiReview[]): PiReview[] {
+  if (found.length === 0) {
+    for (const review of open) review.after?.push(...afterEventsOf(message));
+    return open;
+  }
+  scan.reviews.push(...found);
+  return found;
+}
+
+function addTopLevelReview(scan: SessionScan, final: FinalReply | null): void {
+  const topLevel = topLevelReview(scan, final);
+  if (topLevel) scan.reviews.push(topLevel);
+}
+
+type Turn = { prompt: string; costUsd: number | null; reviewed: boolean };
+type FinalReply = { text: string; ts: string; turn: Turn };
+
+const newTurn = (prompt: string): Turn => ({ prompt, costUsd: null, reviewed: false });
+
+function noteCost(turn: Turn, message: Message): void {
+  const cost = message.usage?.cost?.total;
+  if (message.role === "assistant" && typeof cost === "number") turn.costUsd = (turn.costUsd ?? 0) + cost;
+}
+
+function noteFinal(final: FinalReply | null, message: Message, ts: string, turn: Turn): FinalReply | null {
+  const text = message.role === "assistant" ? textOf(message.content) : "";
+  return text ? { text, ts, turn } : final;
+}
+
+function topLevelReview(scan: SessionScan, final: FinalReply | null): PiReview | null {
+  if (!final || final.turn.reviewed || !isReview({ prompt: final.turn.prompt, output: final.text })) return null;
+  return {
+    sessionId: scan.id,
+    cwd: scan.cwd,
+    toolCallId: TOP_LEVEL_CALL_ID,
+    index: 0,
+    ts: final.ts,
+    task: final.turn.prompt,
+    output: final.text,
+    model: scan.firstModel,
+    costUsd: final.turn.costUsd,
+    loop: null,
+    after: null,
+  };
 }
 
 function reviewFrom(
@@ -145,7 +187,7 @@ function reviewsIn(message: Message, scan: SessionScan, ts: string, loopBefore: 
   if (message.role !== "toolResult" || message.toolName !== "subagent" || !Array.isArray(results)) return [];
   const found: PiReview[] = [];
   results.forEach((result, index) => {
-    if (result.agent !== "reviewer") return;
+    if (!isReviewResult(result)) return;
     const review = reviewFrom(result, {
       sessionId: scan.id,
       cwd: scan.cwd,
@@ -164,7 +206,7 @@ export type SessionEvent = { ts: string; text: string; reviewer: boolean };
 const isReviewerResult = (message: Message): boolean =>
   message.toolName === "subagent" &&
   Array.isArray(message.details?.results) &&
-  message.details.results.some((r) => r.agent === "reviewer");
+  message.details.results.some(isReviewResult);
 
 export function sessionEvents(text: string): SessionEvent[] {
   return parseEntries(text)

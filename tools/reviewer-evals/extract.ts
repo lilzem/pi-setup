@@ -8,7 +8,8 @@ import { mergeRecords, parseJsonl, serializeJsonl } from "./merge.ts";
 import { buildBetterskillsRecord, buildPiRecord, makeContext } from "./record.ts";
 import type { Context, GitPort, ReviewRecord } from "./record.ts";
 import { readBetterskillsReviews } from "./sources/betterskills.ts";
-import { scanSession, sessionEvents } from "./sources/pi-sessions.ts";
+import type { BetterskillsReview } from "./sources/betterskills.ts";
+import { scanSession, sessionEvents, TOP_LEVEL_CALL_ID } from "./sources/pi-sessions.ts";
 import type { PiReview, SessionEvent, SessionScan } from "./sources/pi-sessions.ts";
 import { parseRunLog, runLogKey } from "./sources/run-log.ts";
 import type { RunLogEntry } from "./sources/run-log.ts";
@@ -64,7 +65,7 @@ function parseOptions(argv: string[]): Options {
       out: { type: "string", default: join(homedir(), ".pi/agent/evals/reviews.jsonl") },
       sessions: { type: "string", default: join(homedir(), ".pi/agent/sessions") },
       runlog: { type: "string", default: join(homedir(), ".pi/agent/evals/subagent-runs.jsonl") },
-      handoffs: { type: "string", default: join(homedir(), "Documents/betterskills-handoffs") },
+      handoffs: { type: "string", default: process.env.PI_REVIEWER_EVALS_HANDOFFS ?? join(homedir(), "Documents/betterskills-handoffs") },
       "pi-setup": { type: "string", default: join(homedir(), "pi-setup") },
       labels: { type: "string", default: join(homedir(), ".pi/agent/evals/labels.jsonl") },
       "with-pr": { type: "boolean", default: false },
@@ -154,20 +155,31 @@ function addPiRecords(into: Collector, reviews: PiReview[], logs: Map<string, Ru
   }
 }
 
-function addBetterskillsRecords(into: Collector, options: Options, named: Map<string, SessionScan>, ctx: Context): void {
-  for (const review of readBetterskillsReviews(options.handoffs)) {
-    const session = named.get(`bs-${review.phase}-rv${review.n}`) ?? null;
+type BetterskillsMatch = BetterskillsReview & { session: SessionScan | null };
+
+function matchBetterskills(handoffs: string, named: Map<string, SessionScan>): BetterskillsMatch[] {
+  return readBetterskillsReviews(handoffs).map((review) => ({
+    ...review,
+    session: named.get(`bs-${review.phase}-rv${review.n}`) ?? null,
+  }));
+}
+
+function addBetterskillsRecords(into: Collector, matches: BetterskillsMatch[], ctx: Context): void {
+  for (const { session, ...review } of matches) {
     addRecord(into, buildBetterskillsRecord({ ...review, session }, ctx), session?.cwd);
   }
 }
 
 function collect(options: Options, git: GitPort): Collected {
   const ctx = makeContext(git, options.piSetup);
-  const { reviews, named, events } = scanAll(options.sessions);
+  const { reviews: scanned, named, events } = scanAll(options.sessions);
+  const matches = matchBetterskills(options.handoffs, named);
+  const covered = new Set(matches.flatMap((m) => (m.session ? [m.session.id] : [])));
+  const reviews = scanned.filter((r) => r.toolCallId !== TOP_LEVEL_CALL_ID || !covered.has(r.sessionId));
   const { logs, unparsable } = readRunLog(options.runlog);
   const into: Collector = { records: [], cwds: new Map() };
   addPiRecords(into, reviews, logs, ctx);
-  addBetterskillsRecords(into, options, named, ctx);
+  addBetterskillsRecords(into, matches, ctx);
   return { ...into, unparsable, events };
 }
 

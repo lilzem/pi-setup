@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import {
 	createSingleFlight,
@@ -27,6 +28,7 @@ type Options = {
 	lastPath: string;
 	logPath: string;
 	child: boolean;
+	stderr: (text: string) => void;
 	now: () => number;
 	exec: Exec;
 };
@@ -62,27 +64,39 @@ function readLast(path: string): Candidate[] | undefined {
 	}
 }
 
+type Detector = {
+	isReviewResult: (result: Record<string, unknown>) => boolean;
+	isReviewConversation: (messages: unknown) => boolean;
+};
+
+type Trigger = "subagent" | "session-end" | "command";
+
 type State = { cached?: Candidate[]; failed: boolean; notified: Set<string> };
 
 const FAILED_STATUS = "eval targets: refresh failed";
 
+const setStatus = (ctx: any, text: string | undefined): void => {
+	if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, text);
+};
+
 function announce(state: State, options: Options, ctx: any, notify: boolean): void {
 	if (state.failed) {
-		ctx.ui.setStatus(STATUS_KEY, FAILED_STATUS);
+		setStatus(ctx, FAILED_STATUS);
 		return;
 	}
 	const fresh = newCandidates(state.cached ?? [], readSeen(options.statePath));
-	ctx.ui.setStatus(STATUS_KEY, fresh.length > 0 ? `eval targets: ${fresh.length} new` : undefined);
+	setStatus(ctx, fresh.length > 0 ? `eval targets: ${fresh.length} new` : undefined);
 	const unannounced = fresh.filter((c) => !state.notified.has(c.id));
 	fresh.forEach((c) => state.notified.add(c.id));
 	if (notify && ctx.hasUI && unannounced.length > 0) ctx.ui.notify(`${fresh.length} new eval target(s): run /eval-targets`, "info");
 }
 
-function logFailure(options: Options, error: unknown): void {
+function logLine(options: Options, text: string): void {
 	mkdirSync(dirname(options.logPath), { recursive: true });
-	const message = error instanceof Error ? error.message : String(error);
-	appendFileSync(options.logPath, `${new Date(options.now()).toISOString()} ${message.replace(/\s+/g, " ")}\n`);
+	appendFileSync(options.logPath, `${new Date(options.now()).toISOString()} ${text.replace(/\s+/g, " ")}\n`);
 }
+
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const refreshJob = (state: State, options: Options) => async () => {
 	await options.exec("node", [join(options.toolsDir, "extract.ts")], EXTRACT_TIMEOUT_MS);
@@ -102,24 +116,70 @@ function showCandidates(state: State, options: Options, ctx: any): void {
 	ctx.ui.setStatus(STATUS_KEY, undefined);
 }
 
+function disabledReason(options: Options): string | null {
+	if (options.child) return "subagent child";
+	return existsSync(options.toolsDir) ? null : "tools dir missing";
+}
+
+function reportHeadless(options: Options, ctx: any, fresh: number): void {
+	if (!ctx.hasUI && fresh > 0) options.stderr(`eval-targets: ${fresh} new eval target(s), see ~/.pi/agent/evals/candidates-last.json\n`);
+}
+
+function makeRefresh(state: State, options: Options) {
+	const flight = createSingleFlight(refreshJob(state, options));
+	return async (ctx: any, notify: boolean, trigger: Trigger) => {
+		try {
+			await flight();
+			state.failed = false;
+			const fresh = newCandidates(state.cached ?? [], readSeen(options.statePath)).length;
+			logLine(options, `${trigger} ok candidates=${state.cached?.length ?? 0} new=${fresh}`);
+			announce(state, options, ctx, notify);
+			reportHeadless(options, ctx, fresh);
+		} catch (error) {
+			state.failed = true;
+			logLine(options, `${trigger} fail ${errorText(error)}`);
+			setStatus(ctx, FAILED_STATUS);
+		}
+	};
+}
+
+function makeClassify(options: Options) {
+	let detector: Detector | undefined;
+	let loadFailed = false;
+	const load = async (): Promise<Detector> => {
+		if (detector) return detector;
+		try {
+			detector = await import(pathToFileURL(join(options.toolsDir, "review-detect.ts")).href);
+			return detector!;
+		} catch (error) {
+			if (!loadFailed) logLine(options, `detector load fail ${errorText(error)}`);
+			loadFailed = true;
+			throw error;
+		}
+	};
+	return async <T>(check: (d: Detector) => T, fallback: T): Promise<T> => {
+		const loaded = await load().catch(() => undefined);
+		if (!loaded) return fallback;
+		try {
+			return check(loaded);
+		} catch (error) {
+			logLine(options, `detector fail ${errorText(error)}`);
+			return fallback;
+		}
+	};
+}
+
 export function createEvalTargets(options: Options) {
 	return function evalTargetsExtension(pi: ExtensionAPI) {
-		if (options.child || !existsSync(options.toolsDir)) return;
+		const reason = disabledReason(options);
+		if (reason) {
+			logLine(options, `disabled: ${reason}`);
+			return;
+		}
 
 		const state: State = { failed: false, notified: new Set<string>() };
-		const flight = createSingleFlight(refreshJob(state, options));
-
-		const refresh = async (ctx: any, notify: boolean) => {
-			try {
-				await flight();
-				state.failed = false;
-				announce(state, options, ctx, notify);
-			} catch (error) {
-				state.failed = true;
-				logFailure(options, error);
-				ctx.ui.setStatus(STATUS_KEY, FAILED_STATUS);
-			}
-		};
+		const refresh = makeRefresh(state, options);
+		const classify = makeClassify(options);
 
 		pi.on("session_start", async (_event, ctx) => {
 			state.cached = readLast(options.lastPath);
@@ -127,13 +187,23 @@ export function createEvalTargets(options: Options) {
 		});
 
 		pi.on("tool_execution_end", async (event, ctx) => {
-			if (isReviewerCall(event)) refresh(ctx, true).catch((error) => console.error(`eval-targets: ${error}`));
+			if (await classify((d) => isReviewerCall(event, d.isReviewResult), false)) {
+				refresh(ctx, true, "subagent").catch((error) => console.error(`eval-targets: ${error}`));
+			}
+		});
+
+		pi.on("agent_settled", async (event, ctx) => {
+			if (event.aborted) return;
+			const messages = ctx.sessionManager.getBranch().filter((e: any) => e.type === "message").map((e: any) => e.message);
+			if (!(await classify((d) => d.isReviewConversation(messages), false))) return;
+			const running = refresh(ctx, true, "session-end");
+			if (!ctx.hasUI) await running;
 		});
 
 		pi.registerCommand("eval-targets", {
 			description: "Show reviewer eval target candidates and mark them as seen",
 			handler: async (_args, ctx) => {
-				if (!state.cached) await refresh(ctx, false);
+				if (!state.cached) await refresh(ctx, false, "command");
 				showCandidates(state, options, ctx);
 			},
 		});
@@ -148,6 +218,7 @@ export default createEvalTargets({
 	lastPath: join(evalsDir, "candidates-last.json"),
 	logPath: join(evalsDir, "eval-targets.log"),
 	child: Boolean(process.env.PI_SUBAGENT_BUDGET),
+	stderr: (text) => process.stderr.write(text),
 	now: () => Date.now(),
 	exec: nodeExec,
 });

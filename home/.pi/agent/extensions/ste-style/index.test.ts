@@ -4,10 +4,10 @@ import steStyleExtension from "./index.ts";
 
 type Handler = (event: any, ctx: any) => Promise<any>;
 
-function load() {
+function load(hasUI = true) {
 	const handlers = new Map<string, Handler>();
 	steStyleExtension({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as any);
-	const ctx = { hasUI: false };
+	const ctx = { hasUI, ui: { notify: () => {} } };
 	return {
 		start: () => handlers.get("before_agent_start")!({ systemPrompt: "BASE", messageType: "user" }, ctx),
 		finish: (text: string, toolResults: unknown[] = [], extraParts: unknown[] = []) =>
@@ -76,4 +76,10 @@ test("ignores turns that called tools", async () => {
 	const ext = load();
 	await ext.start();
 	assert.equal(await ext.finish("I'm reading files.", [{}]), undefined);
+});
+
+test("does not ask for a rewrite without a UI, so a program gets the whole final reply", async () => {
+	const ext = load(false);
+	await ext.start();
+	assert.equal(await ext.finish("You should really go through the list and fire up the tests quickly."), undefined);
 });

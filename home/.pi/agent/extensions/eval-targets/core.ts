@@ -85,10 +85,12 @@ export function createSingleFlight(job: () => Promise<void>): () => Promise<void
 	};
 }
 
-export function isReviewerCall(event: any): boolean {
+export type ReviewResultCheck = (result: Record<string, unknown>) => boolean;
+
+export function isReviewerCall(event: any, isReviewResult: ReviewResultCheck): boolean {
 	if (event?.toolName !== "subagent" || event.isError) return false;
 	const results = event.result?.details?.results;
-	return Array.isArray(results) && results.some((r) => r?.agent === "reviewer");
+	return Array.isArray(results) && results.some((r) => typeof r === "object" && r !== null && isReviewResult(r));
 }
 
 function describe(c: Candidate, isNew: boolean): string {

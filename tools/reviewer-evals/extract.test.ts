@@ -240,3 +240,52 @@ test("betterskills review without a named session still produces a record", () =
   assert.equal(bs.session_id, null);
   assert.deepEqual(bs.miss_signals, []);
 });
+
+test("top-level review session matched by a betterskills review is recorded once", () => {
+  const { out, argv, root } = fixture();
+  writeFileSync(
+    join(root, "sessions", "--proj--", "bs.jsonl"),
+    [
+      j({ type: "session", id: "bs1", cwd: "/work/app", timestamp: "2026-01-03T00:00:00Z" }),
+      j({ type: "session_info", name: "bs-E1-rv1" }),
+      j({ type: "message", timestamp: "t1", message: { role: "user", content: [{ type: "text", text: "You are a BLIND visual reviewer." }] } }),
+      j({ type: "message", timestamp: "t2", message: { role: "assistant", content: [{ type: "text", text: "VERDICT: FAIL" }] } }),
+    ].join("\n"),
+  );
+  main(argv, { git });
+  const rows = readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.equal(rows.filter((r) => r.session_id === "bs1").length, 1);
+  assert.equal(rows.find((r) => r.session_id === "bs1").source, "betterskills-chain");
+});
+
+test("unmatched top-level review session is recorded with the marker verdict", () => {
+  const { out, argv, root } = fixture();
+  writeFileSync(
+    join(root, "sessions", "--proj--", "solo.jsonl"),
+    [
+      j({ type: "session", id: "solo", cwd: "/work/app", timestamp: "2026-01-04T00:00:00Z" }),
+      j({ type: "message", timestamp: "t1", message: { role: "user", content: [{ type: "text", text: "You are a BLIND visual reviewer." }] } }),
+      j({ type: "message", timestamp: "t2", message: { role: "assistant", content: [{ type: "text", text: "ok\nVERDICT: FAIL" }] } }),
+    ].join("\n"),
+  );
+  main(argv, { git });
+  const rows = readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const solo = rows.find((r) => r.session_id === "solo");
+  assert.equal(solo.source, "pi-session");
+  assert.equal(solo.verdict, "fail");
+});
+
+test("PI_REVIEWER_EVALS_HANDOFFS sets the default handoffs directory", () => {
+  const { out, argv, root } = fixture();
+  const withoutHandoffs = argv.filter((_, i) => argv[i] !== "--handoffs" && argv[i - 1] !== "--handoffs");
+  mkdirSync(join(root, "handoffs", "evals", "ZQ9"), { recursive: true });
+  writeFileSync(join(root, "handoffs", "evals", "ZQ9", "review-1.md"), "VERDICT: PASS\n");
+  process.env.PI_REVIEWER_EVALS_HANDOFFS = join(root, "handoffs");
+  try {
+    main(withoutHandoffs, { git });
+  } finally {
+    delete process.env.PI_REVIEWER_EVALS_HANDOFFS;
+  }
+  const rows = readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.ok(rows.some((r) => r.task === "ZQ9 blind visual review"));
+});

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createEvalTargets } from "./index.ts";
@@ -25,14 +26,21 @@ const candidate = (area: string) => ({
 
 const reviewerEnd = { toolName: "subagent", isError: false, result: { details: { results: [{ agent: "reviewer" }] } } };
 
-function load(options: { child?: boolean; toolsDir?: string; outputs?: (() => string | Error)[] } = {}) {
+const realDetector = join(homedir(), "pi-setup", "tools", "reviewer-evals", "review-detect.ts");
+
+const entry = (role: string, text: string) => ({ type: "message", message: { role, content: [{ type: "text", text }] } });
+
+function load(options: { child?: boolean; toolsDir?: string; outputs?: (() => string | Error)[]; hasUI?: boolean; branch?: any[]; hold?: Promise<void> } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "evt-"));
+	writeFileSync(join(dir, "review-detect.ts"), `export * from ${JSON.stringify(realDetector)};\n`);
 	const toolsDir = options.toolsDir ?? dir;
+	const stderr: string[] = [];
 	const paths = { statePath: join(dir, "seen.json"), lastPath: join(dir, "last.json"), logPath: join(dir, "log") };
 	const calls: string[][] = [];
 	const outputs = options.outputs ?? [];
 	const exec = async (file: string, args: string[], timeoutMs: number) => {
 		calls.push([file, ...args, String(timeoutMs)]);
+		await options.hold;
 		const next = outputs.length > 1 ? outputs.shift()! : outputs[0];
 		const out = next ? next() : "";
 		if (out instanceof Error) throw out;
@@ -40,28 +48,49 @@ function load(options: { child?: boolean; toolsDir?: string; outputs?: (() => st
 	};
 	const handlers = new Map<string, Handler>();
 	const commands = new Map<string, { handler: (args: string, ctx: any) => Promise<void> }>();
-	createEvalTargets({ toolsDir, ...paths, child: options.child ?? false, now: () => Date.parse("2026-03-03T00:00:00Z"), exec })({
+	createEvalTargets({ toolsDir, ...paths, child: options.child ?? false, stderr: (text: string) => stderr.push(text), now: () => Date.parse("2026-03-03T00:00:00Z"), exec })({
 		on: (name: string, handler: Handler) => handlers.set(name, handler),
 		registerCommand: (name: string, def: any) => commands.set(name, def),
 	} as any);
 	const status = new Map<string, string | undefined>();
 	const notes: string[] = [];
+	const hasUI = options.hasUI ?? true;
 	const ctx = {
-		hasUI: true,
-		ui: { setStatus: (k: string, v?: string) => status.set(k, v), notify: (m: string) => notes.push(m) },
+		hasUI,
+		ui: hasUI ? { setStatus: (k: string, v?: string) => status.set(k, v), notify: (m: string) => notes.push(m) } : undefined,
+		sessionManager: { getBranch: () => options.branch ?? [] },
 	};
 	return {
 		...paths,
 		calls,
+		stderr,
 		status,
 		notes,
 		ctx,
 		end: (event: any = reviewerEnd) => handlers.get("tool_execution_end")?.(event, ctx),
+		agentEnd: (event: any = { aborted: false }) => handlers.get("agent_settled")?.(event, ctx),
+		handlerNames: () => [...handlers.keys()],
 		start: () => handlers.get("session_start")?.({ reason: "startup" }, ctx),
 		command: () => commands.get("eval-targets")!.handler("", ctx),
 		registered: () => [...handlers.keys(), ...commands.keys()],
 	};
 }
+
+test("a missing review-detect.ts is loaded lazily on first use, retried after it appears, and logged once per failed load", async () => {
+	const empty = mkdtempSync(join(tmpdir(), "evt-empty-"));
+	const ext = load({ outputs: [json("a|b")], toolsDir: empty, branch: blindReview });
+	const loadFailures = () => readFileSync(ext.logPath, "utf8").split("\n").filter((l) => l.includes("detector load fail")).length;
+	await ext.agentEnd();
+	assert.equal(loadFailures(), 1);
+	await ext.end();
+	await settle();
+	assert.equal(ext.calls.length, 0);
+	assert.equal(readFileSync(ext.logPath, "utf8").trim().split("\n").filter((l) => l.includes("detector load fail")).length, 1);
+	writeFileSync(join(empty, "review-detect.ts"), `export * from ${JSON.stringify(realDetector)};\n`);
+	await ext.agentEnd();
+	await settle();
+	assert.equal(ext.calls.length, 2);
+});
 
 const json = (...areas: string[]) => () => JSON.stringify({ candidates: areas.map(candidate), covered: {}, noise: {}, rules: [] });
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -159,4 +188,114 @@ test("session_start stays quiet with no cache or a corrupt cache", async () => {
 	writeFileSync(ext.lastPath, "{{");
 	await ext.start();
 	assert.equal(ext.status.size, 0);
+});
+
+const blindReview = [entry("user", "You are a BLIND visual reviewer. Judge it."), entry("assistant", "notes\nVERDICT: FAIL")];
+const fixSession = [entry("user", "Fresh session. Read these blind review files and fix the findings"), entry("assistant", "fixed")];
+const workerWithMarker = { toolName: "subagent", isError: false, result: { details: { results: [{ agent: "worker", task: "check", messages: [{ role: "assistant", content: [{ type: "text", text: "VERDICT: PASS" }] }] }] } } };
+
+test("a subagent result that ends with a verdict marker refreshes", async () => {
+	const ext = load({ outputs: [json("a|b")] });
+	await ext.end(workerWithMarker);
+	await settle();
+	assert.equal(ext.calls.length, 2);
+});
+
+test("agent_settled of a review session refreshes", async () => {
+	const ext = load({ outputs: [json("a|b")], branch: blindReview });
+	await ext.agentEnd();
+	await settle();
+	assert.equal(ext.calls.length, 2);
+});
+
+test("agent_settled of a fix session does not refresh", async () => {
+	const ext = load({ outputs: [json("a|b")], branch: fixSession });
+	await ext.agentEnd();
+	await settle();
+	assert.equal(ext.calls.length, 0);
+});
+
+const realBranch = [
+	{ type: "model_change", id: "1", provider: "anthropic", modelId: "m" },
+	{ type: "thinking_level_change", id: "2", thinkingLevel: "high" },
+	{ type: "custom", id: "3", customType: "x", data: {} },
+	{ type: "custom_message", id: "4", customType: "y", content: "hi", display: false },
+	{ type: "compaction", id: "5", summary: "s" },
+	...blindReview.map((e) => ({ ...e, id: "m" })),
+];
+
+test("agent_settled with non-message branch entries still refreshes a review session", async () => {
+	const ext = load({ outputs: [json("a|b")], branch: realBranch });
+	await ext.agentEnd();
+	await settle();
+	assert.equal(ext.calls.length, 2);
+	assert.equal(readFileSync(ext.logPath, "utf8").includes("detector fail"), false);
+});
+
+test("agent_settled registers instead of agent_end, and an aborted run does not refresh", async () => {
+	const ext = load({ outputs: [json("a|b")], branch: blindReview });
+	assert.equal(ext.handlerNames().includes("agent_end"), false);
+	await ext.agentEnd({ aborted: true });
+	await settle();
+	assert.equal(ext.calls.length, 0);
+});
+
+test("headless agent_settled awaits the refresh and prints new targets on stderr", async () => {
+	const ext = load({ outputs: [json("a|b")], branch: blindReview, hasUI: false });
+	await ext.agentEnd();
+	assert.equal(ext.calls.length, 2);
+	assert.deepEqual(ext.stderr, [`eval-targets: 1 new eval target(s), see ~/.pi/agent/evals/candidates-last.json\n`]);
+});
+
+test("headless agent_settled with no new targets prints nothing", async () => {
+	const ext = load({ outputs: [json()], branch: blindReview, hasUI: false });
+	await ext.agentEnd();
+	assert.deepEqual(ext.stderr, []);
+});
+
+test("headless failed refresh does not throw and logs", async () => {
+	const ext = load({ outputs: [() => "garbage"], branch: blindReview, hasUI: false });
+	await ext.agentEnd();
+	assert.match(readFileSync(ext.logPath, "utf8"), /session-end fail/);
+});
+
+test("TUI agent_settled does not wait for the refresh", async () => {
+	let release!: () => void;
+	const hold = new Promise<void>((r) => (release = r));
+	const ext = load({ outputs: [json("a|b")], branch: blindReview, hold });
+	let done = false;
+	const pending = Promise.resolve(ext.agentEnd()).then(() => (done = true));
+	await settle();
+	assert.equal(done, true);
+	release();
+	await pending;
+	await settle();
+	assert.equal(ext.calls.length, 2);
+});
+
+test("every run is logged with trigger, result and candidate counts", async () => {
+	const ext = load({ outputs: [json("a|b")], branch: blindReview });
+	await ext.end();
+	await settle();
+	await ext.agentEnd();
+	await settle();
+	await ext.command();
+	const lines = readFileSync(ext.logPath, "utf8").trim().split("\n");
+	assert.deepEqual(lines, [
+		"2026-03-03T00:00:00.000Z subagent ok candidates=1 new=1",
+		"2026-03-03T00:00:00.000Z session-end ok candidates=1 new=1",
+	]);
+});
+
+test("a command refresh is logged as command", async () => {
+	const ext = load({ outputs: [json("a|b")] });
+	await ext.command();
+	assert.equal(readFileSync(ext.logPath, "utf8").trim(), "2026-03-03T00:00:00.000Z command ok candidates=1 new=1");
+});
+
+test("disabling is logged once with the reason", () => {
+	const child = load({ child: true });
+	assert.equal(readFileSync(child.logPath, "utf8").trim(), "2026-03-03T00:00:00.000Z disabled: subagent child");
+	const missing = load({ toolsDir: "/nonexistent/evals" });
+	assert.equal(readFileSync(missing.logPath, "utf8").trim(), "2026-03-03T00:00:00.000Z disabled: tools dir missing");
 });

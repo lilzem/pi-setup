@@ -10,6 +10,7 @@ import {
   piReviewId,
 } from "./record.ts";
 import type { PiReview } from "./sources/pi-sessions.ts";
+import { TOP_LEVEL_CALL_ID } from "./sources/pi-sessions.ts";
 import type { RunLogEntry } from "./sources/run-log.ts";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -196,4 +197,21 @@ test("commit whose prompt cannot be read gives null version and commit", () => {
   const r = buildPiRecord(review(), null, c);
   assert.equal(r.reviewer_prompt_version, null);
   assert.equal(r.reviewer_prompt_commit, null);
+});
+
+test("verdict marker in output overrides the parsed verdict", () => {
+  const r = buildPiRecord(review({ output: `${output}\nVERDICT: FAIL` }), null, ctx);
+  assert.equal(r.verdict, "fail");
+  assert.deepEqual(r.verdict_rule, ["marker-line:fail"]);
+  const p = buildPiRecord(review({ output: output.replace("- None", "- bug") + "\n**VERDICT: PASS**" }), null, ctx);
+  assert.equal(p.verdict, "pass");
+});
+
+test("top-level review session: own source, prompt identity from its task", () => {
+  const task = "You are a BLIND visual reviewer. Read ONLY the brief.";
+  const r = buildPiRecord(review({ toolCallId: TOP_LEVEL_CALL_ID, task }), null, ctx);
+  assert.equal(r.source, "pi-session");
+  assert.equal(r.reviewer_prompt_version, `sha:${sha(task).slice(0, 8)}`);
+  assert.equal(r.reviewer_prompt_commit, null);
+  assert.equal(buildPiRecord(review(), null, ctx).source, "pi-subagent");
 });
