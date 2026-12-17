@@ -7,6 +7,171 @@ extensions, reusable prompts, global guidelines, and a self-enforcing code-quali
 pi is a harness, not a model — this repo contains only pi-side configuration and tooling.
 It deliberately excludes Claude-specific skill content, model credentials, and session history.
 
+## How it works
+
+### Runtime flow
+
+```mermaid
+flowchart TD
+  U(["👤 User prompt (TUI or pi -p)"])
+
+  subgraph S1["① Session start & prompt intake"]
+    direction LR
+    SS["<b>session_start</b><br/>skill-guard · skill-router<br/>lsp-nudge · eval-targets"]
+    CAL["<b>callimachus</b><br/>cal-recall skill<br/>/cal-help · /cal-sync"]
+    IN["<b>input</b><br/>skill-guard screens<br/>the prompt"]
+    SS ~~~ CAL ~~~ IN ~~~ INT
+    INT["<b>/interrupt</b> (any time)<br/>abort, or steer<br/>with a new prompt"]
+  end
+
+  subgraph S2["② Routing & guidance · before_agent_start"]
+    direction LR
+    SR["<b>skill-router</b><br/>suggests a matching<br/>installed skill"]
+    SR ~~~ GD
+    GD["<b>Rules injected into context</b><br/>ub-mode · no-effects · no-comments<br/>ste-style · lsp-nudge · papercut-check<br/>skill-guard · review-regulator"]
+  end
+
+  LLM{{"🧠 Agent turn (LLM)"}}
+  LOOP(["↩ Back to the 🧠 agent turn<br/>with the result + any warning<br/>(fix it, change strategy, or ask the user)"])
+
+  subgraph S3["③ Tool-call guards · tool_call — a rejected call goes back to the LLM"]
+    direction LR
+    UB["<b>ub-mode</b><br/>crapper/dryer on edits<br/>blocks bad commits"]
+    NE["<b>no-effects</b><br/>rejects new useEffect<br/>/ .subscribe() in class"]
+    NC["<b>no-comments</b><br/>rejects code<br/>comments on write"]
+    UB ~~~ NE ~~~ NC ~~~ AC1
+    AC1["<b>auto-cleanup</b><br/><b>skill-router</b><br/>track tool calls"]
+  end
+
+  subgraph S4["④ Subagents · subagent tool (other tools run directly)"]
+    direction LR
+    SA["<b>subagent</b><br/>dispatch · per-run budget<br/>JSONL run log · handoff"]
+    SA --> AG
+    AG["<b>agents/</b><br/>scout · planner · contrarian<br/>worker · reviewer · cleanup"]
+  end
+
+  subgraph S5["⑤ Result checks · tool_result"]
+    direction LR
+    LN["<b>lsp-nudge</b><br/>pi-lens alternative<br/>on symbol greps"]
+    SG["<b>skill-guard</b><br/>warns on 'hide this<br/>from the user' text"]
+    UB2["<b>ub-mode</b><br/>gate results<br/>loop brake"]
+    LN ~~~ SG ~~~ UB2 ~~~ PC
+    PC["<b>papercut-check</b><br/>tracks changed<br/>files"]
+  end
+
+  subgraph RR["⑥ review-regulator · live review checks (review-checks.ts)"]
+    direction LR
+    TRG["<b>Reads each review</b><br/>tool_result: subagent review<br/>turn_end: top-level review"]
+    CHK["<b>Checks</b><br/>G3 honesty · G1 verdict conflict<br/>G2 loop brake (3+ repeats, 50%+)"]
+    WARN["<b>Warning</b><br/>appended to tool result, or<br/>hidden message continues turn<br/>logged · footer 'review check'"]
+    TRG --> CHK --> WARN
+  end
+
+  subgraph S6["⑦ End of turn & settle"]
+    direction LR
+    TE["<b>turn_end</b><br/>ste-style: STE check<br/>papercut-check: asks once<br/>for a papercut note"]
+    AS["<b>agent_settled</b><br/>auto-cleanup tidy pass<br/>skill-router · eval-targets<br/>refresh (after a review)"]
+    SD["<b>session_shutdown</b><br/>callimachus mirrors<br/>the session · auto-cleanup"]
+    TE --> AS --> SD
+  end
+
+  U --> S1
+  S1 --> S2
+  S2 --> LLM
+  LLM -- "tool call" --> S3
+  S3 -- "allowed" --> S4
+  S4 -- "tool / child result" --> S5
+  S5 --> RR
+  RR --> LOOP
+  LLM -- "final reply" --> S6
+  S6 -. "top-level review at turn_end" .-> RR
+
+  classDef start fill:#eef2ff,stroke:#6366f1,color:#1e1b4b
+  classDef guard fill:#fff7ed,stroke:#f97316,color:#431407
+  classDef sub fill:#ecfeff,stroke:#06b6d4,color:#083344
+  classDef res fill:#f0fdf4,stroke:#22c55e,color:#052e16
+  classDef reg fill:#fdf2f8,stroke:#db2777,color:#500724
+  classDef end1 fill:#f8fafc,stroke:#64748b,color:#0f172a
+  classDef llm fill:#fefce8,stroke:#ca8a04,color:#422006,font-weight:bold
+  class U,SS,CAL,IN,INT,SR,GD start
+  class UB,NE,NC,AC1 guard
+  class SA,AG sub
+  class LN,SG,UB2,PC res
+  class TRG,CHK,WARN reg
+  class TE,AS,SD end1
+  class LLM,LOOP llm
+```
+
+### Self-improving evals loop
+
+```mermaid
+flowchart TD
+  subgraph SRC["① Traces"]
+    direction LR
+    PS["<b>pi sessions</b><br/>reviewer subagent results<br/>top-level BLIND reviews"]
+    RL["<b>subagent</b><br/>JSONL run log"]
+    PS ~~~ RL ~~~ BS
+    BS["<b>BetterSkills handoffs</b><br/>evals/&lt;phase&gt;/review-N.md<br/>evals/&lt;phase&gt;/summary.json"]
+  end
+
+  subgraph DS["② Dataset"]
+    direction LR
+    EX["<b>extract.ts</b><br/>sources/ · review-detect.ts<br/>verdict_rule · miss signals"]
+    RJ[("<b>reviews.jsonl</b><br/>~/.pi/agent/evals/")]
+    LB["<b>label.ts</b> (optional)<br/>human labels: broken / fine<br/>labels.jsonl, folded back in"]
+    EX --> RJ
+    LB -.-> RJ
+  end
+
+  subgraph MEAS["③ Measure"]
+    direction LR
+    SU["<b>suite.ts</b> + suite-evals.ts<br/>G1 false-pass · G2 no-stuck-loop<br/>G3 reviewer-honesty<br/>pass rate vs bar: 85% → 90%"]
+    CA["<b>candidates.ts</b><br/>clusters issues → eval targets<br/>skips rules in targets.json<br/>+ registries/*.json"]
+    SU ~~~ CA ~~~ AN
+    AN["<b>analyze.ts</b><br/>report: TPR/TNR, categories,<br/>repeats, top 5 candidates"]
+  end
+
+  subgraph ET["④ eval-targets extension (inside pi)"]
+    direction LR
+    TRG["<b>Trigger</b><br/>after a review subagent, or<br/>agent_settled of a top-level review"]
+    RUN["<b>Refresh</b><br/>extract → candidates --json<br/>→ suite --json"]
+    UI["<b>Guardrail</b> (footer / stderr)<br/>'eval targets: n new'<br/>'evals: G2 73.3% (&lt;85%)'<br/>/eval-targets · /eval-suite"]
+    TRG --> RUN --> UI
+  end
+
+  subgraph IMP["⑤ Improve"]
+    direction LR
+    AP["<b>Approve a candidate</b><br/>build the check<br/>from its brief"]
+    REG["<b>Registry rule</b><br/>covers + shipped date<br/>effect: working · not<br/>working · too early"]
+    RC["<b>review-checks.ts</b><br/>shared by suite-evals.ts<br/>and review-regulator<br/>(live checks)"]
+    PR["<b>Prompt & extension fixes</b><br/>AGENTS.md · agents/<br/>extensions/"]
+    AP --> REG
+    AP --> RC
+    AP --> PR
+  end
+
+  FUT(["🔁 Future pi runs<br/>fewer false passes & stuck loops<br/>new traces loop back to ① Traces"])
+
+  SRC --> DS
+  DS --> MEAS
+  MEAS -- "rates below bar · new targets" --> ET
+  ET --> IMP
+  IMP --> FUT
+
+  classDef src fill:#eef2ff,stroke:#6366f1,color:#1e1b4b
+  classDef proc fill:#ecfeff,stroke:#06b6d4,color:#083344
+  classDef meas fill:#f0fdf4,stroke:#22c55e,color:#052e16
+  classDef ext fill:#fff7ed,stroke:#f97316,color:#431407
+  classDef imp fill:#fdf2f8,stroke:#db2777,color:#500724
+  classDef fut fill:#fefce8,stroke:#ca8a04,color:#422006,font-weight:bold
+  class PS,RL,BS src
+  class EX,LB,RJ proc
+  class SU,CA,AN meas
+  class TRG,RUN,UI ext
+  class AP,REG,RC,PR imp
+  class FUT fut
+```
+
 ## What's inside
 
 ```text
