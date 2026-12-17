@@ -49,7 +49,7 @@ const bump = (counts: Record<string, number>, key: string) => {
 const sortedUnique = (values: string[]) => [...new Set(values)].sort();
 
 export function areaKey(text: string, source: string): string | null {
-  if (source === "betterskills-chain") return text.split("|")[0].trim().toLowerCase() || null;
+  if (source === "betterskills-chain" || source === "betterskills-design-eval") return text.split("|")[0].trim().toLowerCase() || null;
   const property = text.match(PROPERTY)?.[1].toLowerCase();
   if (!property) return null;
   const reference = text.match(REFERENCE)?.[1];
@@ -87,11 +87,20 @@ function members(records: Rec[], registries: Registry[], repeats: Set<string>, f
   return kept;
 }
 
+const CHECKLIST_SOURCES = new Set(["betterskills-chain", "betterskills-design-eval"]);
+const checklistArea = (m: Member) => (CHECKLIST_SOURCES.has(m.source) ? m.area : null);
+const otherChecklistRow = (a: Member, b: Member) => {
+  const [x, y] = [checklistArea(a), checklistArea(b)];
+  return x !== null && y !== null && x !== y;
+};
+
 function cluster(items: Member[], similarity: number): Cluster[] {
   const clusters: Cluster[] = [];
   for (const item of items) {
     const home = clusters.find(
-      (c) => jaccard(item.text, c.members[0].text) >= similarity || (item.area !== null && c.members.some((m) => m.area === item.area)),
+      (c) =>
+        (jaccard(item.text, c.members[0].text) >= similarity && !otherChecklistRow(item, c.members[0])) ||
+        (item.area !== null && c.members.some((m) => m.area === item.area)),
     );
     if (home) home.members.push(item);
     else clusters.push({ members: [item] });
@@ -106,7 +115,7 @@ export function classify(cluster: { members: { text: string; source: string }[] 
   const total = cluster.members.length;
   const count = (test: (m: { text: string; source: string }) => boolean) => cluster.members.filter(test).length;
   const rules: [CheckType, string, (m: { text: string; source: string }) => boolean][] = [
-    ["design-eval", "measurement or betterskills-chain", (m) => MEASUREMENT.test(m.text) || m.source === "betterskills-chain"],
+    ["design-eval", "measurement or betterskills-chain", (m) => MEASUREMENT.test(m.text) || m.source === "betterskills-chain" || m.source === "betterskills-design-eval"],
     ["eval-script", "tokens, duplication or structure", (m) => STRUCTURE.test(m.text)],
     ["lint", "path:line plus code construct", (m) => REFERENCE.test(m.text) && CODE_CONSTRUCT.test(m.text)],
   ];

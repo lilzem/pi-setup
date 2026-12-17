@@ -13,7 +13,7 @@ export type Category = { id: string; label: string; patterns: string[] };
 export type CategoryFile = { status: string; rule?: string; categories: Category[] };
 export type Interval = { low: number; high: number };
 
-const KINDS = ["claim-check", "blind"] as const;
+const KINDS = ["claim-check", "blind", "design-eval"] as const;
 const MIN_LABELED = 20;
 const SNIPPET = 100;
 const Z = 1.96;
@@ -197,10 +197,11 @@ export function issueCategories(records: Rec[], file: CategoryFile | null): stri
 
 export type Task = { repo: string; kind: string; rounds: Rec[] };
 
-const phaseOf = (r: Rec) => r.task.replace(/ blind visual review$/, "");
+const phaseOf = (r: Rec) => r.task.replace(/ (blind visual review|design eval)$/, "");
 
-const isBetterskills = (r: Rec) => r.source === "betterskills-chain";
-const taskKey = (r: Rec) => (isBetterskills(r) ? `bs|${phaseOf(r)}` : `${r.reviewer_kind}|${r.session_id}`);
+const isBetterskills = (r: Rec) => r.source === "betterskills-chain" || r.source === "betterskills-design-eval";
+const evalTask = (r: Rec) => (r.reviewer_kind === "design-eval" ? phaseOf(r).replace(/-r\d+$/, "") : phaseOf(r));
+const taskKey = (r: Rec) => (isBetterskills(r) ? `bs|${r.reviewer_kind}|${evalTask(r)}` : `${r.reviewer_kind}|${r.session_id}`);
 const byTime = (a: Rec, b: Rec) => a.ts.localeCompare(b.ts) || (a.loop ?? 0) - (b.loop ?? 0);
 
 export function groupTasks(records: Rec[]): Task[] {

@@ -202,7 +202,13 @@ node tools/reviewer-evals/candidates.ts   # new eval targets from reviewer issue
   findings, a failed claim, or Task Fit Partial/Off-target) and records why in `verdict_rule`.
   It adds miss signals for passes: a later failing review on the same files, a fix commit within
   7 days, a ub-mode gate failure after the pass (`--with-pr` adds PR review comments via `gh`).
-  Reruns are idempotent and keep labels.
+  Reruns are idempotent and keep labels. BetterSkills review tables count a row as failing when a
+  cell starts with `FAIL`, or is `F` or starts with `F:` (the P/F shorthand); with no failing row, the items under a `FAIL list` /
+  `Findings that cause FAIL` heading are the issues. Each `evals/<phase>/summary.json` (the last
+  `eval:design` run of that phase) becomes a `design-eval` record; `-rN` reruns of one phase are
+  rounds of one task. Top-level sessions whose prompt opens "You are a BLIND" are `blind`, with issues
+  from the reply's table rows, FAIL list or bold-labelled numbered findings. `--bs-repo` (default
+  `cfinity/betterskills-frontend`) is the repo for BetterSkills records with no matching session.
 - `label.ts` is the only writer of `labels.jsonl`; `extract.ts` is the only writer of
   `reviews.jsonl` and folds the labels in. Reviews with miss signals come first.
 - `analyze.ts` prints a Markdown report: verdict vs label matrix with TPR/TNR (Wilson 95%

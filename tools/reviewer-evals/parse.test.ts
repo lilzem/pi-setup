@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { blindIssues, failListItems, parseDesignEvalSummary } from "./parse.ts";
 import {
   firstLine,
   parseBetterskillsReview,
@@ -273,4 +274,73 @@ test("a none line above sub-headed findings still counts those findings", () => 
   const r = parseReviewOutput(withCritical(["None found. Mostly fine.", "", "### 1. file.ts:93 \u2014 bug", "details"]));
   assert.deepEqual(r.verdictRule, ["critical:1"]);
   assert.deepEqual(r.issues[0], "1. file.ts:93 \u2014 bug");
+});
+
+test("betterskills: FAIL cells with a detail count as fail rows", () => {
+  const md = "| Item | Result |\n|---|---|\n| header | PASS |\n| layout | FAIL: design 324 px, ours 350 px |\n\nVERDICT: FAIL\n";
+  const parsed = parseBetterskillsReview(md, null);
+  assert.equal(parsed.verdict, "fail");
+  assert.deepEqual(parsed.issues, ["layout | FAIL: design 324 px, ours 350 px"]);
+});
+
+test("betterskills: a FAIL cell in the first column alone is not a fail row", () => {
+  assert.deepEqual(parseBetterskillsReview("| FAIL | count |\n|---|---|\n| a | PASS |\n", null).issues, []);
+});
+
+test("betterskills: multi-column rows with FAIL details are kept once", () => {
+  const md = "| Item | 390 light | 390 dark |\n|---|---|---|\n| bookmark | FAIL: missing | FAIL: missing |\n| chip | PASS | PASS |\n";
+  assert.deepEqual(parseBetterskillsReview(md, null).issues, ["bookmark | FAIL: missing | FAIL: missing"]);
+});
+
+test("betterskills: FAIL list items are the issues when no table row fails", () => {
+  const md = "## Results\nAll rows pass.\n\n## FAIL list\n1. streak-home-tile 390: width 350 vs design 358.\n2. divider colour grey, design green.\n\nVERDICT: FAIL\n";
+  assert.deepEqual(failListItems(md), ["streak-home-tile 390: width 350 vs design 358.", "divider colour grey, design green."]);
+  assert.deepEqual(parseBetterskillsReview(md, null).issues, failListItems(md));
+});
+
+test("betterskills: a FAIL list that says none gives no issues", () => {
+  assert.deepEqual(failListItems("## FAIL list\n- None\n"), []);
+});
+
+test("blind reply: bold-labelled numbered findings become issues, pass and ignored items do not", () => {
+  const reply = "I wrote review-1.md.\n\n1. **Card width (layout):** ours 684 px vs 642 px.\n2. **Flame icon:** orange vs white.\n- **Pass:** account-delete.\n- **Ignored:** 1 px offsets.\n\nVERDICT: FAIL\n";
+  assert.deepEqual(blindIssues(reply), ["Card width (layout) | FAIL | ours 684 px vs 642 px.", "Flame icon | FAIL | orange vs white."]);
+});
+
+test("blind reply: table rows win over labelled items", () => {
+  assert.deepEqual(blindIssues("| spacing | FAIL: 8px |\n1. **X:** y\n"), ["spacing | FAIL: 8px"]);
+});
+
+test("design eval summary: failing checks become area-keyed issues, deduped across cases", () => {
+  const results = [
+    { name: "ok", pass: true, cases: [] },
+    {
+      name: "phone-ai",
+      pass: false,
+      cases: [
+        { viewport: 390, theme: "light", pass: false, checks: [{ name: "c", checklist: "Layout", status: "fail", failures: ["height: design 86px vs ours 57px", "more"] }, { checklist: "colours", status: "pass" }] },
+        { viewport: 390, theme: "light", pass: false, checks: [{ name: "c", checklist: "Layout", status: "fail", failures: ["height: design 86px vs ours 57px"] }] },
+        { viewport: 1440, theme: "dark", pass: true, checks: [] },
+      ],
+    },
+    { name: "chapter-outline", pass: false, configFailures: ["timeout waiting for m(course-outline:burger)"] },
+    { name: "bare", pass: false },
+  ];
+  const parsed = parseDesignEvalSummary(results);
+  assert.equal(parsed.verdict, "fail");
+  assert.deepEqual(parsed.issues, [
+    "layout | FAIL | phone-ai @390 light: height: design 86px vs ours 57px",
+    "config | FAIL | chapter-outline: timeout waiting for m(course-outline:burger)",
+    "eval | FAIL | bare failed",
+  ]);
+});
+
+test("design eval summary: all passing results give a pass with no issues", () => {
+  assert.deepEqual(parseDesignEvalSummary([{ name: "a", pass: true }]), { verdict: "pass", issues: [] });
+});
+
+test("betterskills: P/F legend cells and a Findings that cause FAIL list are parsed", () => {
+  const md = "## Findings that cause FAIL\n1. Counter 12 vs 14 px.\n\n## course\n| Item | 390 light |\n|---|---|\n| type sizes | F: counter 12 vs 14 px |\n| spacing | F |\n| header | P |\n| footer | Fine |\n";
+  assert.deepEqual(failListItems(md), ["Counter 12 vs 14 px."]);
+  assert.deepEqual(parseBetterskillsReview(md, null).issues, ["type sizes | F: counter 12 vs 14 px", "spacing | F"]);
 });

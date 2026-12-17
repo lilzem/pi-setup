@@ -246,3 +246,13 @@ test("score rounds to one decimal", () => {
   const records = ["a", "b", "c"].map((x) => rec([`useEffect handler ignores errors ${x}`], { cost_usd: 0.0123 }));
   assert.equal(findCandidates(records, empty, {}).candidates[0].score, 3.4);
 });
+
+test("betterskills checklist rows with similar text but different rows stay in separate candidates", () => {
+  const r = (_id: string, issues: string[]) => rec(issues, { source: "betterskills-design-eval", reviewer_kind: "design-eval" } as Partial<Rec>);
+  const found = findCandidates(
+    [r("a", ["nav | FAIL | my-home @1440 light: size differs by 26%"]), r("b", ["type sizes | FAIL | my-home @1440 light: size differs by 40%"]), r("c", ["nav | FAIL | home @390 dark: size differs by 20%"]), r("d", ["type sizes | FAIL | home @390 dark: size differs by 30%"])],
+    [],
+    { minReviews: 1 },
+  );
+  assert.deepEqual(found.candidates.map((c) => c.area).sort(), ["nav", "type sizes"]);
+});

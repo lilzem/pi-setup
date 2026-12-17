@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { buildDesignEvalRecord, bsDesignEvalId, isBlindPrompt } from "./record.ts";
 import { createHash } from "node:crypto";
 import {
   assessHumanEdit,
@@ -214,4 +215,36 @@ test("top-level review session: own source, prompt identity from its task", () =
   assert.equal(r.reviewer_prompt_version, `sha:${sha(task).slice(0, 8)}`);
   assert.equal(r.reviewer_prompt_commit, null);
   assert.equal(buildPiRecord(review(), null, ctx).source, "pi-subagent");
+});
+
+test("pi: a BLIND reviewer prompt gives reviewer_kind blind and issues from the reply", () => {
+  const reply = "Wrote review-1.md.\n\n1. **Card width (layout):** ours 350 px vs 324 px.\n\nVERDICT: FAIL\n";
+  const r = buildPiRecord(review({ toolCallId: TOP_LEVEL_CALL_ID, task: "You are a BLIND visual reviewer. Read ONLY x.md", output: reply }), null, ctx);
+  assert.equal(r.reviewer_kind, "blind");
+  assert.equal(r.verdict, "fail");
+  assert.deepEqual(r.issues, ["Card width (layout) | FAIL | ours 350 px vs 324 px."]);
+});
+
+test("pi: a normal reviewer prompt stays claim-check", () => {
+  assert.equal(buildPiRecord(review(), null, ctx).reviewer_kind, "claim-check");
+  assert.equal(isBlindPrompt("Review the thing"), false);
+  assert.equal(isBlindPrompt("  You are a blind visual reviewer."), true);
+});
+
+test("betterskills: a review without a session falls back to the default repo", () => {
+  const r = buildBetterskillsRecord({ phase: "E0", n: 1, md: "VERDICT: PASS\n", statusVerdict: null, fallbackTs: "2026-12-14T00:00:00Z", session: null, defaultRepo: "acme/bs" }, ctx);
+  assert.equal(r.repo, "acme/bs");
+});
+
+test("design eval record: kind, task, round from the -rN suffix and stable id", () => {
+  const r = buildDesignEvalRecord({ phase: "CHAPR-r7", generatedAt: "2026-12-16T22:06:52.687Z", command: "bun run eval:design", results: [{ name: "phone-ai", pass: false }], defaultRepo: "acme/bs" });
+  assert.equal(r.source, "betterskills-design-eval");
+  assert.equal(r.reviewer_kind, "design-eval");
+  assert.equal(r.task, "CHAPR-r7 design eval");
+  assert.equal(r.loop, 7);
+  assert.equal(r.verdict, "fail");
+  assert.equal(r.repo, "acme/bs");
+  assert.equal(r.review_id, bsDesignEvalId("CHAPR-r7"));
+  assert.deepEqual(r.issues, ["eval | FAIL | phone-ai failed"]);
+  assert.equal(buildDesignEvalRecord({ phase: "CHAP", generatedAt: "t", command: null, results: [] }).loop, null);
 });

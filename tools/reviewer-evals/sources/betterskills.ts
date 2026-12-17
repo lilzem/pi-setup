@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseChainStatus } from "../parse.ts";
-import type { Verdict } from "../parse.ts";
+import type { DesignEvalResult, Verdict } from "../parse.ts";
 
 export type BetterskillsReview = {
   phase: string;
@@ -38,4 +38,29 @@ export function readBetterskillsReviews(handoffs: string): BetterskillsReview[] 
     }
   }
   return reviews;
+}
+
+export type DesignEvalRun = { phase: string; generatedAt: string; command: string | null; results: DesignEvalResult[] };
+
+export function readDesignEvalRuns(handoffs: string): DesignEvalRun[] {
+  const evals = join(handoffs, "evals");
+  if (!existsSync(evals)) return [];
+  const runs: DesignEvalRun[] = [];
+  for (const phase of subdirs(evals)) {
+    const path = join(evals, phase, "summary.json");
+    if (!existsSync(path)) continue;
+    try {
+      const raw = JSON.parse(readFileSync(path, "utf8")) as { generatedAt?: unknown; command?: unknown; results?: unknown };
+      if (!Array.isArray(raw.results)) continue;
+      runs.push({
+        phase,
+        generatedAt: typeof raw.generatedAt === "string" ? raw.generatedAt : statSync(path).mtime.toISOString(),
+        command: typeof raw.command === "string" ? raw.command : null,
+        results: raw.results as DesignEvalResult[],
+      });
+    } catch {
+      continue;
+    }
+  }
+  return runs;
 }

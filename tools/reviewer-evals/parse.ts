@@ -185,26 +185,81 @@ function tableCells(line: string): string[] | null {
   return line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
 }
 
+const FAIL_CELL = /^(FAIL\b|F(:|$))/;
+const isFailCell = (cell: string) => FAIL_CELL.test(stripMarkup(cell));
+
 function failRows(md: string): string[] {
   const rows: string[] = [];
   for (const line of md.split("\n")) {
     const cells = tableCells(line);
-    if (cells?.includes("FAIL")) rows.push(cells.join(" | "));
+    if (cells && cells.slice(1).some(isFailCell)) rows.push(cells.join(" | "));
   }
   return rows;
+}
+
+const FAIL_LIST_TITLE = /^(fail(s|ures?)?|failing)(\s+(list|items|findings))?\b|^findings (that )?(cause|causing) (a )?fail/i;
+
+export function failListItems(md: string): string[] {
+  return splitSections(md)
+    .filter((s) => FAIL_LIST_TITLE.test(stripMarkup(s.title)))
+    .flatMap((s) => s.lines.filter((l) => TOP_LEVEL_BULLET.test(l)).map((l) => TOP_LEVEL_BULLET.exec(l)![1].trim()))
+    .filter((item) => !isNoneStatement(item));
+}
+
+const LABELLED_ITEM = /^(?:\d+[.)]|[-*+])\s+\*\*([^*]+?):?\*\*:?\s*(.*\S)\s*$/;
+const NOT_A_FINDING = /^(pass(ed)?|ignored|noise|approved|matches?|n\/a)\b/i;
+
+export function blindIssues(md: string): string[] {
+  const rows = failRows(md);
+  if (rows.length > 0) return rows;
+  const list = failListItems(md);
+  if (list.length > 0) return list;
+  return md
+    .split("\n")
+    .map((line) => LABELLED_ITEM.exec(line))
+    .filter((m): m is RegExpExecArray => m !== null && !NOT_A_FINDING.test(m[1].trim()))
+    .map((m) => `${m[1].trim()} | FAIL | ${m[2]}`);
 }
 
 export function parseBetterskillsReview(
   md: string,
   statusVerdict: Verdict | null,
 ): { verdict: Verdict; verdictRule: string[]; issues: string[] } {
-  const issues = failRows(md);
+  const rows = failRows(md);
+  const issues = rows.length > 0 ? rows : failListItems(md);
   const verdict = reviewMarker(md);
   if (verdict) {
     return { verdict, verdictRule: [`verdict-line:${verdict}`], issues };
   }
   if (statusVerdict) return { verdict: statusVerdict, verdictRule: [`chain-status:${statusVerdict}`], issues };
   return { verdict: issues.length > 0 ? "fail" : "pass", verdictRule: ["table-rows"], issues };
+}
+
+export type DesignEvalCheck = { name?: string; checklist?: string; status?: string; failures?: string[] };
+export type DesignEvalCase = { viewport?: number; theme?: string; pass?: boolean; checks?: DesignEvalCheck[] };
+export type DesignEvalResult = { name: string; pass: boolean; configFailures?: string[]; cases?: DesignEvalCase[] };
+
+export function parseDesignEvalSummary(results: DesignEvalResult[]): { verdict: Verdict; issues: string[] } {
+  const issues: string[] = [];
+  const seen = new Set<string>();
+  const add = (area: string, text: string) => {
+    const line = `${area} | FAIL | ${text}`;
+    if (seen.has(line)) return;
+    seen.add(line);
+    issues.push(line);
+  };
+  for (const result of results.filter((r) => !r.pass)) {
+    const before = issues.length;
+    for (const failure of result.configFailures ?? []) add("config", `${result.name}: ${failure}`);
+    for (const c of (result.cases ?? []).filter((c) => c.pass === false)) {
+      for (const check of (c.checks ?? []).filter((k) => k.status === "fail")) {
+        const first = check.failures?.[0] ?? check.name ?? "failed";
+        add((check.checklist ?? "eval").toLowerCase(), `${result.name} @${c.viewport ?? "?"} ${c.theme ?? "?"}: ${first}`);
+      }
+    }
+    if (issues.length === before) add("eval", `${result.name} failed`);
+  }
+  return { verdict: results.some((r) => !r.pass) ? "fail" : "pass", issues };
 }
 
 export function parseChainStatus(text: string): Map<string, Verdict> {

@@ -5,9 +5,9 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { readLabels } from "./labels.ts";
 import { mergeRecords, parseJsonl, serializeJsonl } from "./merge.ts";
-import { buildBetterskillsRecord, buildPiRecord, makeContext } from "./record.ts";
+import { buildBetterskillsRecord, buildDesignEvalRecord, buildPiRecord, makeContext } from "./record.ts";
 import type { Context, GitPort, ReviewRecord } from "./record.ts";
-import { readBetterskillsReviews } from "./sources/betterskills.ts";
+import { readBetterskillsReviews, readDesignEvalRuns } from "./sources/betterskills.ts";
 import type { BetterskillsReview } from "./sources/betterskills.ts";
 import { scanSession, sessionEvents, TOP_LEVEL_CALL_ID } from "./sources/pi-sessions.ts";
 import type { PiReview, SessionEvent, SessionScan } from "./sources/pi-sessions.ts";
@@ -54,6 +54,7 @@ type Options = {
   piSetup: string;
   labels: string;
   withPr: boolean;
+  bsRepo: string;
 };
 
 type Deps = { git?: GitPort; gitLog?: Runner; gh?: Runner };
@@ -69,6 +70,7 @@ function parseOptions(argv: string[]): Options {
       "pi-setup": { type: "string", default: join(homedir(), "pi-setup") },
       labels: { type: "string", default: join(homedir(), ".pi/agent/evals/labels.jsonl") },
       "with-pr": { type: "boolean", default: false },
+      "bs-repo": { type: "string", default: "cfinity/betterskills-frontend" },
     },
   });
   return {
@@ -79,6 +81,7 @@ function parseOptions(argv: string[]): Options {
     piSetup: values["pi-setup"],
     labels: values.labels,
     withPr: values["with-pr"],
+    bsRepo: values["bs-repo"],
   };
 }
 
@@ -164,10 +167,14 @@ function matchBetterskills(handoffs: string, named: Map<string, SessionScan>): B
   }));
 }
 
-function addBetterskillsRecords(into: Collector, matches: BetterskillsMatch[], ctx: Context): void {
+function addBetterskillsRecords(into: Collector, matches: BetterskillsMatch[], ctx: Context, defaultRepo: string): void {
   for (const { session, ...review } of matches) {
-    addRecord(into, buildBetterskillsRecord({ ...review, session }, ctx), session?.cwd);
+    addRecord(into, buildBetterskillsRecord({ ...review, session, defaultRepo }, ctx), session?.cwd);
   }
+}
+
+function addDesignEvalRecords(into: Collector, handoffs: string, defaultRepo: string): void {
+  for (const run of readDesignEvalRuns(handoffs)) addRecord(into, buildDesignEvalRecord({ ...run, defaultRepo }), null);
 }
 
 function collect(options: Options, git: GitPort): Collected {
@@ -179,7 +186,8 @@ function collect(options: Options, git: GitPort): Collected {
   const { logs, unparsable } = readRunLog(options.runlog);
   const into: Collector = { records: [], cwds: new Map() };
   addPiRecords(into, reviews, logs, ctx);
-  addBetterskillsRecords(into, matches, ctx);
+  addBetterskillsRecords(into, matches, ctx, options.bsRepo);
+  addDesignEvalRecords(into, options.handoffs, options.bsRepo);
   return { ...into, unparsable, events };
 }
 

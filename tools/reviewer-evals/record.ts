@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
-import { firstLine, parseBetterskillsReview, parseReviewOutput, repoFromRemote } from "./parse.ts";
-import type { ReviewParse, Verdict } from "./parse.ts";
+import { blindIssues, firstLine, parseBetterskillsReview, parseDesignEvalSummary, parseReviewOutput, repoFromRemote } from "./parse.ts";
+import type { DesignEvalResult, ReviewParse, Verdict } from "./parse.ts";
 import { reviewMarker } from "./review-detect.ts";
 import type { AfterEvent, PiReview, SessionScan } from "./sources/pi-sessions.ts";
 import { TOP_LEVEL_CALL_ID } from "./sources/pi-sessions.ts";
@@ -16,8 +16,8 @@ export type GitPort = {
 
 export type ReviewRecord = {
   review_id: string;
-  source: "pi-subagent" | "pi-session" | "betterskills-chain";
-  reviewer_kind: "claim-check" | "blind";
+  source: "pi-subagent" | "pi-session" | "betterskills-chain" | "betterskills-design-eval";
+  reviewer_kind: "claim-check" | "blind" | "design-eval";
   session_id: string | null;
   ts: string;
   repo: string | null;
@@ -57,6 +57,12 @@ export const piReviewId = (sessionId: string, toolCallId: string, index: number)
   sha256(`${sessionId}|${toolCallId}|${index}`).slice(0, 16);
 
 export const bsReviewId = (phase: string, n: number) => sha256(`bs|${phase}|${n}`).slice(0, 16);
+
+export const bsDesignEvalId = (phase: string) => sha256(`bs-design-eval|${phase}`).slice(0, 16);
+
+const BLIND_PROMPT = /^\s*you are a blind\b/i;
+
+export const isBlindPrompt = (prompt: string) => BLIND_PROMPT.test(prompt);
 
 export function makeContext(git: GitPort, piSetup: string): Context {
   const repos = new Map<string, string | null>();
@@ -130,13 +136,15 @@ function withMarker(parsed: ReviewParse, output: string): ReviewParse {
 
 export function buildPiRecord(raw: PiReview, log: RunLogEntry | null, ctx: Context): ReviewRecord {
   const review = withRunLog(raw, log);
-  const parsed = withMarker(parseReviewOutput(review.output), review.output);
+  const marked = withMarker(parseReviewOutput(review.output), review.output);
+  const blind = isBlindPrompt(review.task);
+  const parsed = blind && marked.issues.length === 0 ? { ...marked, issues: blindIssues(review.output) } : marked;
   const edit = humanEditFor(parsed.verdict, review, parsed.files);
   const prompt = promptIdentityFor(review, log, ctx);
   return {
     review_id: piReviewId(review.sessionId, review.toolCallId, review.index),
     source: sourceOf(review),
-    reviewer_kind: "claim-check",
+    reviewer_kind: blind ? "blind" : "claim-check",
     session_id: review.sessionId,
     ts: review.ts,
     repo: ctx.repoOf(review.cwd),
@@ -169,6 +177,7 @@ export type BetterskillsInput = {
   statusVerdict: Verdict | null;
   fallbackTs: string;
   session: BetterskillsSession | null;
+  defaultRepo?: string | null;
 };
 
 type BetterskillsSession = Pick<SessionScan, "id" | "cwd" | "startedAt" | "firstUserText" | "firstModel" | "totalCostUsd">;
@@ -193,7 +202,7 @@ export function buildBetterskillsRecord(input: BetterskillsInput, ctx: Context):
     reviewer_kind: "blind",
     session_id: session.id || null,
     ts: session.startedAt ?? input.fallbackTs,
-    repo: ctx.repoOf(session.cwd),
+    repo: ctx.repoOf(session.cwd) ?? input.defaultRepo ?? null,
     task: `${phase} blind visual review`,
     reviewer_model: session.firstModel,
     reviewer_prompt_version: normalisedPromptVersion(session.firstUserText, phase, n),
@@ -210,6 +219,48 @@ export function buildBetterskillsRecord(input: BetterskillsInput, ctx: Context):
     cost_usd: session.totalCostUsd,
     duration_ms: null,
     output: input.md,
+    human_label: null,
+    human_note: null,
+    miss_signals: [],
+  };
+}
+
+export type DesignEvalInput = {
+  phase: string;
+  generatedAt: string;
+  command: string | null;
+  results: DesignEvalResult[];
+  defaultRepo?: string | null;
+};
+
+const ROUND_SUFFIX = /-r(\d+)$/;
+
+export function buildDesignEvalRecord(input: DesignEvalInput): ReviewRecord {
+  const parsed = parseDesignEvalSummary(input.results);
+  const round = ROUND_SUFFIX.exec(input.phase);
+  return {
+    review_id: bsDesignEvalId(input.phase),
+    source: "betterskills-design-eval",
+    reviewer_kind: "design-eval",
+    session_id: null,
+    ts: input.generatedAt,
+    repo: input.defaultRepo ?? null,
+    task: `${input.phase} design eval`,
+    reviewer_model: null,
+    reviewer_prompt_version: null,
+    reviewer_prompt_commit: null,
+    verdict: parsed.verdict,
+    verdict_rule: [`design-eval:${parsed.verdict}`],
+    issues: parsed.issues,
+    loop: round ? Number(round[1]) : null,
+    human_edited_after_pass: null,
+    signal: "deterministic eval run, last summary.json only",
+    head_sha: null,
+    base_sha: null,
+    files: [],
+    cost_usd: null,
+    duration_ms: null,
+    output: input.command ?? "",
     human_label: null,
     human_note: null,
     miss_signals: [],

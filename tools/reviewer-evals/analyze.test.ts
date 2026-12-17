@@ -388,3 +388,9 @@ test("main accepts repeatable --registry flags", () => {
   main(["--reviews", reviews, "--categories", join(dir, "none.json"), "--registry", registry, "--registry", registry, "--out", out]);
   assert.match(readFileSync(out, "utf8"), /## 8\. Target candidates/);
 });
+
+test("groupTasks groups design eval reruns of one phase (-rN) into one task", () => {
+  const de = (phase: string, ts: string) => rec({ source: "betterskills-design-eval", reviewer_kind: "design-eval", task: phase + " design eval", ts, session_id: null });
+  const tasks = groupTasks([de("CHAPR-r0", "2026-12-16T01:00:00Z"), de("CHAPR-r1", "2026-12-16T02:00:00Z"), de("CHAP", "2026-12-16T00:00:00Z")]);
+  assert.deepEqual(tasks.map((t) => t.rounds.map((r) => r.task)), [["CHAP design eval"], ["CHAPR-r0 design eval", "CHAPR-r1 design eval"]]);
+});
