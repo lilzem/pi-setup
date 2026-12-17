@@ -24,6 +24,14 @@ export function reviewMarker(text: string): Marker | null {
   return last ? (last[1].toLowerCase() as Marker) : null;
 }
 
+const INLINE_VERDICT = /\bverdict\s*(?:is|was|:)?\s*[*`_]*(?:VERDICT:\s*)?[*`_]*(PASS|FAIL)\b/i;
+
+// A reviewer that states its verdict in prose ("The verdict is FAIL") instead of ending with a VERDICT line.
+export function inlineVerdict(text: string): Marker | null {
+  const hit = INLINE_VERDICT.exec(text);
+  return hit ? (hit[1].toLowerCase() as Marker) : null;
+}
+
 export const hasReviewerRole = (prompt: string): boolean => openingSentences(prompt).some((sentence) => ROLE_PATTERNS.some((p) => p.test(sentence)));
 
 export const isReview = (input: { prompt: string; output: string; agent?: string }): boolean =>

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hasReviewerRole, lastAssistantText, isReview, isReviewConversation, isReviewResult, reviewMarker } from "./review-detect.ts";
+import { hasReviewerRole, inlineVerdict, lastAssistantText, isReview, isReviewConversation, isReviewResult, reviewMarker } from "./review-detect.ts";
 
 const markerCases: Array<[string, string, "pass" | "fail" | null]> = [
   ["plain pass", "notes\nVERDICT: PASS", "pass"],
@@ -82,4 +82,18 @@ test("isReviewConversation judges the final turn, not the first prompt", () => {
   assert.equal(isReviewConversation(long), false);
   assert.equal(isReviewConversation([...long.slice(0, 3), turn("assistant", "pushed\nVERDICT: PASS")]), true);
   assert.equal(isReviewConversation([turn("user", "commit"), turn("assistant", "ok"), turn("user", "You are the reviewer."), turn("assistant", "fine")]), true);
+});
+
+test("inlineVerdict reads a verdict stated in prose", () => {
+  assert.equal(inlineVerdict("I wrote review-1.md. The last line is `VERDICT: FAIL`."), "fail");
+  assert.equal(inlineVerdict("The verdict is **VERDICT: FAIL**."), "fail");
+  assert.equal(inlineVerdict("The verdict is FAIL because of one nav difference."), "fail");
+  assert.equal(inlineVerdict("The verdict is PASS."), "pass");
+  assert.equal(inlineVerdict("Verdict: pass"), "pass");
+});
+
+test("inlineVerdict ignores text with no stated verdict", () => {
+  assert.equal(inlineVerdict("I cannot do this review. No verdict was possible."), null);
+  assert.equal(inlineVerdict("Category tile: the verdict section is below."), null);
+  assert.equal(inlineVerdict(""), null);
 });

@@ -248,3 +248,24 @@ test("design eval record: kind, task, round from the -rN suffix and stable id", 
   assert.deepEqual(r.issues, ["eval | FAIL | phone-ai failed"]);
   assert.equal(buildDesignEvalRecord({ phase: "CHAP", generatedAt: "t", command: null, results: [] }).loop, null);
 });
+
+test("pi: a BLIND reply that states VERDICT: FAIL in prose is a fail (session 01a27957)", () => {
+  const reply = "I wrote the review to evals/E3/review-1.md. The last line is `VERDICT: FAIL`.\n\nI did not look at all 282 side-by-side images.";
+  const r = buildPiRecord(review({ toolCallId: TOP_LEVEL_CALL_ID, task: "You are a BLIND visual reviewer. Read ONLY x.md", output: reply }), null, ctx);
+  assert.equal(r.verdict, "fail");
+  assert.deepEqual(r.verdict_rule, ["inline-verdict:fail"]);
+});
+
+test("pi: a BLIND reply saying 'The verdict is **VERDICT: FAIL**' is a fail (session 01a27987)", () => {
+  const reply = "I wrote the review to evals/E3/review-2.md. The verdict is **VERDICT: FAIL**.\n\nWhat passes:\n- cards";
+  const r = buildPiRecord(review({ toolCallId: TOP_LEVEL_CALL_ID, task: "You are a BLIND visual reviewer. Read ONLY x.md", output: reply }), null, ctx);
+  assert.equal(r.verdict, "fail");
+});
+
+test("pi: a marker line still wins over prose, and prose is ignored for non-blind reviews", () => {
+  const blindTask = "You are a BLIND visual reviewer. Read ONLY x.md";
+  const marked = buildPiRecord(review({ toolCallId: TOP_LEVEL_CALL_ID, task: blindTask, output: "The verdict is FAIL at first.\n\nVERDICT: PASS\n" }), null, ctx);
+  assert.deepEqual([marked.verdict, marked.verdict_rule], ["pass", ["marker-line:pass"]]);
+  const claim = buildPiRecord(review({ output: output + "\nThe verdict is FAIL." }), null, ctx);
+  assert.equal(claim.verdict, "pass");
+});

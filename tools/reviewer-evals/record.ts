@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
 import { blindIssues, firstLine, parseBetterskillsReview, parseDesignEvalSummary, parseReviewOutput, repoFromRemote } from "./parse.ts";
 import type { DesignEvalResult, ReviewParse, Verdict } from "./parse.ts";
-import { reviewMarker } from "./review-detect.ts";
+import { inlineVerdict, reviewMarker } from "./review-detect.ts";
 import type { AfterEvent, PiReview, SessionScan } from "./sources/pi-sessions.ts";
 import { TOP_LEVEL_CALL_ID } from "./sources/pi-sessions.ts";
 import type { RunLogEntry } from "./sources/run-log.ts";
@@ -129,15 +129,17 @@ const isTopLevel = (review: PiReview) => review.toolCallId === TOP_LEVEL_CALL_ID
 
 const sourceOf = (review: PiReview): ReviewRecord["source"] => (isTopLevel(review) ? "pi-session" : "pi-subagent");
 
-function withMarker(parsed: ReviewParse, output: string): ReviewParse {
+function withMarker(parsed: ReviewParse, output: string, blind: boolean): ReviewParse {
   const marker = reviewMarker(output);
-  return marker ? { ...parsed, verdict: marker, verdictRule: [`marker-line:${marker}`] } : parsed;
+  if (marker) return { ...parsed, verdict: marker, verdictRule: [`marker-line:${marker}`] };
+  const inline = blind ? inlineVerdict(output) : null;
+  return inline ? { ...parsed, verdict: inline, verdictRule: [`inline-verdict:${inline}`] } : parsed;
 }
 
 export function buildPiRecord(raw: PiReview, log: RunLogEntry | null, ctx: Context): ReviewRecord {
   const review = withRunLog(raw, log);
-  const marked = withMarker(parseReviewOutput(review.output), review.output);
   const blind = isBlindPrompt(review.task);
+  const marked = withMarker(parseReviewOutput(review.output), review.output, blind);
   const parsed = blind && marked.issues.length === 0 ? { ...marked, issues: blindIssues(review.output) } : marked;
   const edit = humanEditFor(parsed.verdict, review, parsed.files);
   const prompt = promptIdentityFor(review, log, ctx);
