@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createEvalTargets } from "./index.ts";
 import { candidateKey } from "./core.ts";
 
@@ -26,20 +27,25 @@ const candidate = (area: string) => ({
 
 const reviewerEnd = { toolName: "subagent", isError: false, result: { details: { results: [{ agent: "reviewer" }] } } };
 
-const realDetector = join(homedir(), "pi-setup", "tools", "reviewer-evals", "review-detect.ts");
+const realDetector = fileURLToPath(new URL("../../../../../tools/reviewer-evals/review-detect.ts", import.meta.url));
 
 const entry = (role: string, text: string) => ({ type: "message", message: { role, content: [{ type: "text", text }] } });
 
-function load(options: { child?: boolean; toolsDir?: string; outputs?: (() => string | Error)[]; hasUI?: boolean; branch?: any[]; hold?: Promise<void> } = {}) {
+function load(options: { child?: boolean; toolsDir?: string; outputs?: (() => string | Error)[]; hasUI?: boolean; branch?: any[]; hold?: Promise<void>; suite?: string | Error; bar?: number } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "evt-"));
 	writeFileSync(join(dir, "review-detect.ts"), `export * from ${JSON.stringify(realDetector)};\n`);
+	if (options.suite !== undefined) writeFileSync(join(dir, "suite.ts"), "");
 	const toolsDir = options.toolsDir ?? dir;
 	const stderr: string[] = [];
-	const paths = { statePath: join(dir, "seen.json"), lastPath: join(dir, "last.json"), logPath: join(dir, "log") };
+	const paths = { statePath: join(dir, "seen.json"), lastPath: join(dir, "last.json"), suitePath: join(dir, "suite.json"), logPath: join(dir, "log") };
 	const calls: string[][] = [];
 	const outputs = options.outputs ?? [];
 	const exec = async (file: string, args: string[], timeoutMs: number) => {
 		calls.push([file, ...args, String(timeoutMs)]);
+		if (args[0].endsWith("suite.ts")) {
+			if (options.suite instanceof Error) throw options.suite;
+			return options.suite ?? "";
+		}
 		await options.hold;
 		const next = outputs.length > 1 ? outputs.shift()! : outputs[0];
 		const out = next ? next() : "";
@@ -48,7 +54,7 @@ function load(options: { child?: boolean; toolsDir?: string; outputs?: (() => st
 	};
 	const handlers = new Map<string, Handler>();
 	const commands = new Map<string, { handler: (args: string, ctx: any) => Promise<void> }>();
-	createEvalTargets({ toolsDir, ...paths, child: options.child ?? false, stderr: (text: string) => stderr.push(text), now: () => Date.parse("2026-03-03T00:00:00Z"), exec })({
+	createEvalTargets({ toolsDir, ...paths, bar: options.bar ?? 85, child: options.child ?? false, stderr: (text: string) => stderr.push(text), now: () => Date.parse("2026-03-03T00:00:00Z"), exec })({
 		on: (name: string, handler: Handler) => handlers.set(name, handler),
 		registerCommand: (name: string, def: any) => commands.set(name, def),
 	} as any);
@@ -72,6 +78,7 @@ function load(options: { child?: boolean; toolsDir?: string; outputs?: (() => st
 		handlerNames: () => [...handlers.keys()],
 		start: () => handlers.get("session_start")?.({ reason: "startup" }, ctx),
 		command: () => commands.get("eval-targets")!.handler("", ctx),
+		suiteCommand: () => commands.get("eval-suite")!.handler("", ctx),
 		registered: () => [...handlers.keys(), ...commands.keys()],
 	};
 }
@@ -298,4 +305,77 @@ test("disabling is logged once with the reason", () => {
 	assert.equal(readFileSync(child.logPath, "utf8").trim(), "2026-03-03T00:00:00.000Z disabled: subagent child");
 	const missing = load({ toolsDir: "/nonexistent/evals" });
 	assert.equal(readFileSync(missing.logPath, "utf8").trim(), "2026-03-03T00:00:00.000Z disabled: tools dir missing");
+});
+
+const suiteJson = (rates: Record<string, [number, number]>) => {
+	const evals = Object.entries(rates).map(([id, [passed, total]]) => ({ id, name: "n-" + id, passed, total, pass_rate: total === 0 ? null : passed / total, failing: passed < total ? [{ id: "c1", label: "case one", reason: "bad" }] : [] }));
+	const p = evals.reduce((a, e) => a + e.passed, 0);
+	const t = evals.reduce((a, e) => a + e.total, 0);
+	return JSON.stringify({ overall: { passed: p, total: t, pass_rate: t === 0 ? null : p / t }, evals });
+};
+
+test("after a refresh the suite runs and evals below the bar show in the status", async () => {
+	const ext = load({ outputs: [json("a|b")], suite: suiteJson({ G1: [24, 29], G2: [11, 15], G3: [51, 54] }) });
+	await ext.end();
+	await new Promise((r) => setTimeout(r, 20));
+	assert.equal(ext.calls.length, 3);
+	assert.match(ext.calls[2].join(" "), /suite\.ts --json 60000$/);
+	assert.equal(ext.status.get("eval-suite"), "evals: G1 82.8% G2 73.3% (<85%)");
+	assert.match(readFileSync(ext.logPath, "utf8"), /subagent ok candidates=1 new=1 suite=/);
+	assert.equal(existsSync(join(ext.logPath, "..", "suite.json")), true);
+});
+
+test("an eval suite at or above the bar clears the suite status", async () => {
+	const ext = load({ outputs: [json("a|b")], suite: suiteJson({ G1: [26, 29], G2: [14, 15] }) });
+	ext.status.set("eval-suite", "stale");
+	await ext.end();
+	await new Promise((r) => setTimeout(r, 20));
+	assert.equal(ext.status.get("eval-suite"), undefined);
+});
+
+test("a suite failure is logged and never breaks the candidate refresh", async () => {
+	const ext = load({ outputs: [json("a|b")], suite: "garbage" });
+	await ext.end();
+	await new Promise((r) => setTimeout(r, 20));
+	assert.match(readFileSync(ext.logPath, "utf8"), /suite fail suite\.ts printed invalid JSON/);
+	assert.match(readFileSync(ext.logPath, "utf8"), /subagent ok candidates=1 new=1\n/);
+	assert.equal(ext.status.get("eval-targets"), "eval targets: 1 new");
+	const thrown = load({ outputs: [json("a|b")], suite: new Error("timeout") });
+	await thrown.end();
+	await new Promise((r) => setTimeout(r, 20));
+	assert.match(readFileSync(thrown.logPath, "utf8"), /suite fail timeout/);
+});
+
+test("headless runs print the below-bar evals on stderr", async () => {
+	const ext = load({ outputs: [json()], branch: blindReview, hasUI: false, suite: suiteJson({ G1: [8, 10] }) });
+	await ext.agentEnd();
+	assert.deepEqual(ext.stderr, ["eval-targets: evals: G1 80.0% all 80.0% (<85%)\n"]);
+});
+
+test("the bar is configurable", async () => {
+	const ext = load({ outputs: [json("a|b")], suite: suiteJson({ G1: [8, 10] }), bar: 75 });
+	await ext.end();
+	await new Promise((r) => setTimeout(r, 20));
+	assert.equal(ext.status.get("eval-suite"), undefined);
+});
+
+test("/eval-suite shows rates and failing cases, refreshing when nothing is cached", async () => {
+	const ext = load({ outputs: [json("a|b")], suite: suiteJson({ G1: [24, 29], G2: [11, 11] }) });
+	await ext.suiteCommand();
+	assert.match(ext.notes[0], /all overall: 35\/40 = 87\.5%/);
+	assert.match(ext.notes[0], /G1 n-G1: 24\/29 = 82\.8% \(below 85%\)/);
+	assert.match(ext.notes[0], /- G1 c1 \| case one \| bad/);
+});
+
+test("/eval-suite says so when the suite is unavailable", async () => {
+	const ext = load({ outputs: [json("a|b")] });
+	await ext.suiteCommand();
+	assert.match(ext.notes[0], /eval suite: not available/);
+});
+
+test("session start restores the last suite status", async () => {
+	const ext = load({ outputs: [json("a|b")], suite: suiteJson({ G1: [1, 2] }) });
+	writeFileSync(join(ext.logPath, "..", "suite.json"), suiteJson({ G2: [3, 4] }));
+	await ext.start();
+	assert.equal(ext.status.get("eval-suite"), "evals: G2 75.0% all 75.0% (<85%)");
 });

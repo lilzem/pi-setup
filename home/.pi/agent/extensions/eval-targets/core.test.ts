@@ -8,7 +8,12 @@ import {
 	markSeen,
 	newCandidates,
 	parseCandidatesJson,
+	parseSuiteJson,
+	belowBar,
+	formatSuite,
+	formatSuiteStatus,
 	type Candidate,
+	type Suite,
 } from "./core.ts";
 
 const candidate = (over: Partial<Candidate> = {}): Candidate => ({
@@ -184,4 +189,38 @@ test("formatCandidates names a missing area", () => {
 
 test("a null candidate is malformed, not a crash", () => {
 	assert.throws(() => parseCandidatesJson(JSON.stringify({ candidates: [null] })), /candidate 0 is malformed/);
+});
+
+test("parseSuiteJson accepts the suite.ts --json shape and rejects malformed input", () => {
+	const good = JSON.stringify({ overall: { passed: 1, total: 2, pass_rate: 0.5 }, evals: [{ id: "G1", name: "n", passed: 1, total: 2, pass_rate: 0.5, failing: [{ id: "a", label: "l", reason: "r" }] }] });
+	assert.equal(parseSuiteJson(good).evals[0].id, "G1");
+	assert.throws(() => parseSuiteJson("nope"), /invalid JSON/);
+	assert.throws(() => parseSuiteJson("{}"), /no overall rate/);
+	assert.throws(() => parseSuiteJson(JSON.stringify({ overall: { passed: 1, total: 1, pass_rate: 2 }, evals: [] })), /no overall rate/);
+	assert.throws(() => parseSuiteJson(JSON.stringify({ overall: { passed: 0, total: 0, pass_rate: null }, evals: [{ id: 1 }] })), /malformed eval/);
+});
+
+const suite = (rates: Array<[string, number, number]>): Suite => {
+	const evals = rates.map(([id, passed, total]) => ({ id, name: "n-" + id, passed, total, pass_rate: total === 0 ? null : passed / total, failing: [] }));
+	const passed = evals.reduce((a, e) => a + e.passed, 0);
+	const total = evals.reduce((a, e) => a + e.total, 0);
+	return { overall: { passed, total, pass_rate: total === 0 ? null : passed / total }, evals };
+};
+
+test("belowBar lists evals and the overall rate under the bar, ignoring empty evals", () => {
+	assert.deepEqual(belowBar(suite([["G1", 24, 29], ["G2", 15, 15], ["G3", 0, 0]]), 85).map((r) => r.id), ["G1"]);
+	assert.deepEqual(belowBar(suite([["G1", 17, 20]]), 85), []);
+	assert.deepEqual(belowBar(suite([["G1", 17, 20]]), 85.5).map((r) => r.id), ["G1", "all"]);
+	assert.deepEqual(belowBar(suite([["G1", 18, 20]]), 90), []);
+});
+
+test("formatSuiteStatus is undefined at or above the bar and short below it", () => {
+	assert.equal(formatSuiteStatus(suite([["G1", 17, 20]]), 85), undefined);
+	assert.equal(formatSuiteStatus(suite([["G1", 24, 29], ["G2", 11, 15]]), 85), "evals: G1 82.8% G2 73.3% all 79.5% (<85%)");
+});
+
+test("formatSuite prints every rate with the failing cases", () => {
+	const s = suite([["G1", 1, 2]]);
+	s.evals[0].failing = [{ id: "01a27ade", label: "E2b-r4", reason: "contradicted" }];
+	assert.equal(formatSuite(s, 85), ["all overall: 1/2 = 50.0% (below 85%)", "G1 n-G1: 1/2 = 50.0% (below 85%)", "", "Failing cases:", "- G1 01a27ade | E2b-r4 | contradicted"].join("\n"));
 });

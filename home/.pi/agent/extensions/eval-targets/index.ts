@@ -7,16 +7,23 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import {
 	createSingleFlight,
+	DEFAULT_BAR,
+	formatSuite,
+	formatSuiteStatus,
 	formatCandidates,
 	isReviewerCall,
 	markSeen,
 	newCandidates,
 	parseCandidatesJson,
+	parseSuiteJson,
 	type Candidate,
 	type Seen,
+	type Suite,
 } from "./core.ts";
 
 const STATUS_KEY = "eval-targets";
+const SUITE_STATUS_KEY = "eval-suite";
+const SUITE_TIMEOUT_MS = 60_000;
 const EXTRACT_TIMEOUT_MS = 120_000;
 const CANDIDATES_TIMEOUT_MS = 60_000;
 const MAX_BUFFER = 64 * 1024 * 1024;
@@ -26,6 +33,8 @@ type Options = {
 	toolsDir: string;
 	statePath: string;
 	lastPath: string;
+	suitePath: string;
+	bar: number;
 	logPath: string;
 	child: boolean;
 	stderr: (text: string) => void;
@@ -56,6 +65,14 @@ function readSeen(path: string): Seen {
 	}
 }
 
+function readSuite(path: string): Suite | undefined {
+	try {
+		return parseSuiteJson(readFileSync(path, "utf8"));
+	} catch {
+		return undefined;
+	}
+}
+
 function readLast(path: string): Candidate[] | undefined {
 	try {
 		return parseCandidatesJson(readFileSync(path, "utf8"));
@@ -71,12 +88,12 @@ type Detector = {
 
 type Trigger = "subagent" | "session-end" | "command";
 
-type State = { cached?: Candidate[]; failed: boolean; notified: Set<string> };
+type State = { cached?: Candidate[]; suite?: Suite; suiteRan: boolean; failed: boolean; notified: Set<string> };
 
 const FAILED_STATUS = "eval targets: refresh failed";
 
-const setStatus = (ctx: any, text: string | undefined): void => {
-	if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, text);
+const setStatus = (ctx: any, text: string | undefined, key = STATUS_KEY): void => {
+	if (ctx.hasUI) ctx.ui.setStatus(key, text);
 };
 
 function announce(state: State, options: Options, ctx: any, notify: boolean): void {
@@ -91,6 +108,10 @@ function announce(state: State, options: Options, ctx: any, notify: boolean): vo
 	if (notify && ctx.hasUI && unannounced.length > 0) ctx.ui.notify(`${fresh.length} new eval target(s): run /eval-targets`, "info");
 }
 
+function announceSuite(state: State, options: Options, ctx: any): void {
+	setStatus(ctx, state.suite ? formatSuiteStatus(state.suite, options.bar) : undefined, SUITE_STATUS_KEY);
+}
+
 function logLine(options: Options, text: string): void {
 	mkdirSync(dirname(options.logPath), { recursive: true });
 	appendFileSync(options.logPath, `${new Date(options.now()).toISOString()} ${text.replace(/\s+/g, " ")}\n`);
@@ -103,7 +124,21 @@ const refreshJob = (state: State, options: Options) => async () => {
 	const out = await options.exec("node", [join(options.toolsDir, "candidates.ts"), "--json"], CANDIDATES_TIMEOUT_MS);
 	state.cached = parseCandidatesJson(out);
 	writeAtomic(options.lastPath, out);
+	await suiteJob(state, options);
 };
+
+async function suiteJob(state: State, options: Options): Promise<void> {
+	state.suiteRan = false;
+	if (!existsSync(join(options.toolsDir, "suite.ts"))) return;
+	try {
+		const out = await options.exec("node", [join(options.toolsDir, "suite.ts"), "--json"], SUITE_TIMEOUT_MS);
+		state.suite = parseSuiteJson(out);
+		state.suiteRan = true;
+		writeAtomic(options.suitePath, out);
+	} catch (error) {
+		logLine(options, `suite fail ${errorText(error)}`);
+	}
+}
 
 function showCandidates(state: State, options: Options, ctx: any): void {
 	if (!state.cached) {
@@ -121,8 +156,10 @@ function disabledReason(options: Options): string | null {
 	return existsSync(options.toolsDir) ? null : "tools dir missing";
 }
 
-function reportHeadless(options: Options, ctx: any, fresh: number): void {
-	if (!ctx.hasUI && fresh > 0) options.stderr(`eval-targets: ${fresh} new eval target(s), see ~/.pi/agent/evals/candidates-last.json\n`);
+function reportHeadless(options: Options, ctx: any, fresh: number, suiteStatus: string | undefined): void {
+	if (ctx.hasUI) return;
+	if (fresh > 0) options.stderr(`eval-targets: ${fresh} new eval target(s), see ~/.pi/agent/evals/candidates-last.json\n`);
+	if (suiteStatus) options.stderr(`eval-targets: ${suiteStatus}\n`);
 }
 
 function makeRefresh(state: State, options: Options) {
@@ -132,9 +169,11 @@ function makeRefresh(state: State, options: Options) {
 			await flight();
 			state.failed = false;
 			const fresh = newCandidates(state.cached ?? [], readSeen(options.statePath)).length;
-			logLine(options, `${trigger} ok candidates=${state.cached?.length ?? 0} new=${fresh}`);
+			const suiteNote = state.suiteRan && state.suite ? ` suite=${Math.round((state.suite.overall.pass_rate ?? 0) * 1000) / 10}% below=${formatSuiteStatus(state.suite, options.bar) ? "yes" : "no"}` : "";
+			logLine(options, `${trigger} ok candidates=${state.cached?.length ?? 0} new=${fresh}${suiteNote}`);
 			announce(state, options, ctx, notify);
-			reportHeadless(options, ctx, fresh);
+			announceSuite(state, options, ctx);
+			reportHeadless(options, ctx, fresh, state.suite ? formatSuiteStatus(state.suite, options.bar) : undefined);
 		} catch (error) {
 			state.failed = true;
 			logLine(options, `${trigger} fail ${errorText(error)}`);
@@ -177,13 +216,15 @@ export function createEvalTargets(options: Options) {
 			return;
 		}
 
-		const state: State = { failed: false, notified: new Set<string>() };
+		const state: State = { failed: false, suiteRan: false, notified: new Set<string>() };
 		const refresh = makeRefresh(state, options);
 		const classify = makeClassify(options);
 
 		pi.on("session_start", async (_event, ctx) => {
 			state.cached = readLast(options.lastPath);
 			if (state.cached) announce(state, options, ctx, false);
+			state.suite = readSuite(options.suitePath);
+			if (state.suite) announceSuite(state, options, ctx);
 		});
 
 		pi.on("tool_execution_end", async (event, ctx) => {
@@ -207,6 +248,13 @@ export function createEvalTargets(options: Options) {
 				showCandidates(state, options, ctx);
 			},
 		});
+		pi.registerCommand("eval-suite", {
+			description: "Show the G1-G3 eval suite pass rates and failing cases",
+			handler: async (_args, ctx) => {
+				if (!state.suite) await refresh(ctx, false, "command");
+				ctx.ui.notify(state.suite ? formatSuite(state.suite, options.bar) : "eval suite: not available, see ~/.pi/agent/evals/eval-targets.log", state.suite ? "info" : "error");
+			},
+		});
 	};
 }
 
@@ -216,6 +264,8 @@ export default createEvalTargets({
 	toolsDir: process.env.PI_REVIEWER_EVALS_DIR ?? join(homedir(), "pi-setup", "tools", "reviewer-evals"),
 	statePath: process.env.PI_EVAL_TARGETS_STATE ?? join(evalsDir, "candidates-seen.json"),
 	lastPath: join(evalsDir, "candidates-last.json"),
+	suitePath: join(evalsDir, "suite-last.json"),
+	bar: Number(process.env.PI_EVAL_SUITE_BAR ?? DEFAULT_BAR),
 	logPath: join(evalsDir, "eval-targets.log"),
 	child: Boolean(process.env.PI_SUBAGENT_BUDGET),
 	stderr: (text) => process.stderr.write(text),

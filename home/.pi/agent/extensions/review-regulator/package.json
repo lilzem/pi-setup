@@ -1,0 +1,11 @@
+{
+  "name": "pi-ext-review-regulator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Live review checks: flags dishonest or self-contradicting reviews and brakes repeat-complaint loops",
+  "main": "index.ts",
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.ts"
+  }
+}

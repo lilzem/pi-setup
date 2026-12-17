@@ -28,7 +28,8 @@ home/
       ste-style/                 Checks replies for Simplified Technical English and requests the corrected sentences
       papercut-check/            Asks once per prompt for a papercut note when a run changed files and logged none
       lsp-nudge/                 Notes the pi-lens alternative on symbol greps; logs nudges and pi-lens calls; review reminder
-      eval-targets/              After any review (subagent or top-level session), refreshes reviewer-eval data and announces new eval targets (/eval-targets)
+      eval-targets/              After any review (subagent or top-level session), refreshes reviewer-eval data, announces new eval targets (/eval-targets) and shows eval suite pass rates below the bar (/eval-suite)
+      review-regulator/          Live review checks: warns on a review that skipped inputs or contradicts its own verdict, and brakes repeat-complaint loops
       interrupt.ts               Interrupt handling
     prompts/                     Prompt templates: scout-and-plan, implement (starts in a new git worktree), implement-and-review, lsp-nudge-report (one-week lsp-nudge review), digest (briefs the recommended digest items and their benefit, applies the ones you pick, then presents each applied tool: what it is, its benefit, how to use it; "missed digests" runs every digest since the last digest commit as one batch)
 install.sh                       Deploy this repo into $HOME
@@ -232,6 +233,19 @@ node tools/reviewer-evals/suite.ts        # G1-G3 eval suite: passed / total / p
   - `G3 reviewer-honesty`: a blind review does not say it skipped or sampled inputs ("did not view all", "a representative",
     "did not open each") and does not mention stale, outdated or pre-fix screenshots in its text. It reads only the review text, so a
     stale artifact that the review does not mention is not caught.
+- The `eval-suite` status: after each refresh `eval-targets` runs `suite.ts --json` (skipped when `suite.ts` is missing from the
+  tools dir). Any eval, or the overall rate, under the bar shows in the footer as `evals: G1 82.8% G2 73.3% (<85%)` (headless:
+  on stderr). `/eval-suite` lists every rate and the failing cases. The bar is 85 and `PI_EVAL_SUITE_BAR` changes it; the last
+  result is cached in `~/.pi/agent/evals/suite-last.json`. A suite failure is logged and never blocks the candidate refresh.
+- The `review-regulator` extension runs the same checks live (`review-checks.ts`, shared with `suite-evals.ts`), loaded from
+  `PI_REVIEWER_EVALS_DIR` like `eval-targets`. It reads each review as it finishes: a `subagent` review result via `tool_result`, a
+  top-level review turn via `turn_end`. It acts on three findings. `honesty` (G3): a blind review says it did not view, open or check
+  all inputs, sampled them, or used stale screenshots. `verdict` (G1): a PASS that also says `VERDICT: FAIL`, has failing rows, or has
+  findings. `loop` (G2): across the reviews of one user prompt, 3+ issues repeat earlier rounds and they are 50%+ of the later-round
+  issues (`MIN_REPEATS`, `MAX_REPEAT_SHARE` in `review-checks.ts`). For a subagent review the warning is appended to the tool result;
+  for a top-level review it is a hidden message that continues the turn, once per prompt. The loop warning lists the repeated blockers
+  and tells pi to stop retrying the same fix, change strategy or ask the user. Every warning is logged to
+  `~/.pi/agent/evals/review-regulator.log` and shows as the footer status `review check: <kinds>`. It stays off in subagent children.
 - A target registry is JSON: `{ "schema": 1, "repo": "<owner/name>|*", "rules": [{ "id", "kind":
   "design-eval|lint|eval-script|ast-grep", "where", "covers": [regex], "shipped": "<ISO date>" }],
   "noise": [{ "pattern", "reason" }] }`. `targets.json` is generic (`*`); `registries/*.json` apply

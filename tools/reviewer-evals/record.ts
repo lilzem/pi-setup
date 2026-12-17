@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
 import { blindIssues, firstLine, parseBetterskillsReview, parseDesignEvalSummary, parseReviewOutput, repoFromRemote } from "./parse.ts";
 import type { DesignEvalResult, ReviewParse, Verdict } from "./parse.ts";
+import { isBlindPrompt } from "./review-checks.ts";
 import { inlineVerdict, reviewMarker } from "./review-detect.ts";
 import type { AfterEvent, PiReview, SessionScan } from "./sources/pi-sessions.ts";
 import { TOP_LEVEL_CALL_ID } from "./sources/pi-sessions.ts";
@@ -60,9 +61,7 @@ export const bsReviewId = (phase: string, n: number) => sha256(`bs|${phase}|${n}
 
 export const bsDesignEvalId = (phase: string) => sha256(`bs-design-eval|${phase}`).slice(0, 16);
 
-const BLIND_PROMPT = /^\s*you are a blind\b/i;
-
-export const isBlindPrompt = (prompt: string) => BLIND_PROMPT.test(prompt);
+export { isBlindPrompt };
 
 export function makeContext(git: GitPort, piSetup: string): Context {
   const repos = new Map<string, string | null>();

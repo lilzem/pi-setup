@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { findCandidates } from "./candidates.ts";
+import { isRepeat, jaccard, repeatCount } from "./review-checks.ts";
 import { parseJsonl } from "./merge.ts";
 import type { ReviewRecord } from "./record.ts";
 import { loadRegistries, registryPaths } from "./registry.ts";
@@ -11,6 +12,7 @@ import type { Registry } from "./registry.ts";
 export type Rec = Omit<ReviewRecord, "miss_signals"> & { miss_signals?: unknown[] };
 export type Category = { id: string; label: string; patterns: string[] };
 export type CategoryFile = { status: string; rule?: string; categories: Category[] };
+export { isRepeat, jaccard };
 export type Interval = { low: number; high: number };
 
 const KINDS = ["claim-check", "blind", "design-eval"] as const;
@@ -26,26 +28,6 @@ export function wilson(successes: number, total: number): Interval | null {
   const center = (p + z2 / (2 * total)) / denominator;
   const half = (Z * Math.sqrt((p * (1 - p)) / total + z2 / (4 * total * total))) / denominator;
   return { low: Math.max(0, center - half), high: Math.min(1, center + half) };
-}
-
-const tokens = (text: string): Set<string> =>
-  new Set(
-    text
-      .toLowerCase()
-      .replace(/[`*_#>~\[\]()]/g, " ")
-      .replace(/[0-9]+/g, " ")
-      .replace(/[^\p{L}\s]/gu, " ")
-      .split(/\s+/)
-      .filter(Boolean),
-  );
-
-export function jaccard(a: string, b: string): number {
-  const left = tokens(a);
-  const right = tokens(b);
-  if (left.size === 0 && right.size === 0) return 1;
-  let shared = 0;
-  for (const t of left) if (right.has(t)) shared++;
-  return shared / (left.size + right.size - shared);
 }
 
 const pct = (value: number | null) => (value === null ? "n/a" : `${(value * 100).toFixed(1)}%`);
@@ -239,28 +221,9 @@ function effortFor(records: Rec[]): string {
 
 export const effort = (records: Rec[]): string => `## 4. Effort per repo\n\n${perKind(records, effortFor)}`;
 
-const refOf = (text: string) => text.match(/([\w./@-]+\.\w+:\d+)/)?.[1] ?? null;
-
-export const isRepeat = (issue: string, earlier: string[]): boolean => {
-  const ref = refOf(issue);
-  return earlier.some((e) => (ref !== null && refOf(e) === ref) || jaccard(issue, e) >= 0.6);
-};
-
 type RepeatCount = { total: number; repeats: number };
 
-function repeatsIn(task: Task): RepeatCount {
-  const seen: string[] = [];
-  const count = { total: 0, repeats: 0 };
-  task.rounds.forEach((round, index) => {
-    if (index > 0)
-      for (const issue of round.issues) {
-        count.total++;
-        if (isRepeat(issue, seen)) count.repeats++;
-      }
-    seen.push(...round.issues);
-  });
-  return count;
-}
+const repeatsIn = (task: Task): RepeatCount => repeatCount(task.rounds.map((r) => r.issues));
 
 function repeatTable(tasks: Task[], minRounds: number): string {
   const eligible = tasks.filter((t) => t.rounds.length >= minRounds);

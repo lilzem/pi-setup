@@ -54,7 +54,7 @@ test("G1: fail verdicts, design-eval records and signal-free passes are handled"
 test("G1: a PASS record whose reply says VERDICT: FAIL is a false pass", () => {
   const run = falsePass([rec({ session_id: "01a27957-x", output: "I wrote review-1.md. The last line is VERDICT: FAIL" })]);
   assert.equal(run.cases[0].pass, false);
-  assert.match(run.cases[0].reason, /reply itself says VERDICT: FAIL/);
+  assert.match(run.cases[0].reason, /also says VERDICT: FAIL/);
 });
 
 test("G1: string miss signals are reported by name", () => {
@@ -88,7 +88,7 @@ test("G2: repeatCount counts only later-round issues against everything seen bef
   const tasks = [round("E5", 1, ["a b c d e f"]), round("E5", 2, ["a b c d e f", "x y z q w"])];
   const run = noStuckLoop(tasks);
   assert.match(run.cases[0].reason, /1 of 2 later-round issues repeat/);
-  assert.deepEqual(repeatCount({ repo: "r", kind: "blind", rounds: [] }), { total: 0, repeats: 0 });
+  assert.deepEqual(repeatCount([]), { total: 0, repeats: 0, repeated: [] });
 });
 
 test("G3: admissions of skipped inputs fail", () => {

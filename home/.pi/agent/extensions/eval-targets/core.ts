@@ -105,3 +105,50 @@ export function formatCandidates(candidates: Candidate[], seen: Seen): string {
 	const ordered = [...candidates.filter((c) => fresh.has(c)), ...candidates.filter((c) => !fresh.has(c))];
 	return ordered.map((c) => describe(c, fresh.has(c))).join("\n\n");
 }
+
+export const DEFAULT_BAR = 85;
+
+export type SuiteEval = { id: string; name: string; passed: number; total: number; pass_rate: number | null; failing: { id: string; label: string; reason: string }[] };
+export type Suite = { overall: { passed: number; total: number; pass_rate: number | null }; evals: SuiteEval[] };
+
+const isRate = (v: unknown): v is number | null => v === null || (typeof v === "number" && v >= 0 && v <= 1);
+
+function isSuiteEval(value: any): value is SuiteEval {
+	return (
+		typeof value === "object" && value !== null && typeof value.id === "string" && typeof value.name === "string" &&
+		typeof value.passed === "number" && typeof value.total === "number" && isRate(value.pass_rate) &&
+		Array.isArray(value.failing) && value.failing.every((f: any) => typeof f?.id === "string" && typeof f?.label === "string" && typeof f?.reason === "string")
+	);
+}
+
+export function parseSuiteJson(text: string): Suite {
+	let data: any;
+	try {
+		data = JSON.parse(text);
+	} catch {
+		throw new Error("suite.ts printed invalid JSON");
+	}
+	const overall = data?.overall;
+	if (typeof overall?.passed !== "number" || typeof overall?.total !== "number" || !isRate(overall?.pass_rate)) throw new Error("suite JSON has no overall rate");
+	if (!Array.isArray(data.evals) || !data.evals.every(isSuiteEval)) throw new Error("suite JSON has a malformed eval");
+	return { overall, evals: data.evals };
+}
+
+const pct = (rate: number | null) => (rate === null ? "n/a" : (Math.round(rate * 1000) / 10).toFixed(1) + "%");
+
+export function belowBar(suite: Suite, bar: number): { id: string; pass_rate: number }[] {
+	const rows = [...suite.evals, { id: "all", total: suite.overall.total, pass_rate: suite.overall.pass_rate }];
+	return rows.filter((r): r is { id: string; total: number; pass_rate: number } => r.total > 0 && r.pass_rate !== null && r.pass_rate * 100 < bar);
+}
+
+export function formatSuiteStatus(suite: Suite, bar: number): string | undefined {
+	const below = belowBar(suite, bar);
+	return below.length === 0 ? undefined : "evals: " + below.map((r) => r.id + " " + pct(r.pass_rate)).join(" ") + " (<" + bar + "%)";
+}
+
+export function formatSuite(suite: Suite, bar: number): string {
+	const line = (id: string, name: string, s: { passed: number; total: number; pass_rate: number | null }) => id + " " + name + ": " + s.passed + "/" + s.total + " = " + pct(s.pass_rate) + (s.total > 0 && s.pass_rate !== null && s.pass_rate * 100 < bar ? " (below " + bar + "%)" : "");
+	const lines = [line("all", "overall", suite.overall), ...suite.evals.map((e) => line(e.id, e.name, e))];
+	const failing = suite.evals.flatMap((e) => e.failing.map((f) => "- " + e.id + " " + f.id + " | " + f.label + " | " + f.reason));
+	return [...lines, ...(failing.length > 0 ? ["", "Failing cases:", ...failing] : [])].join("\n");
+}
