@@ -5,10 +5,10 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { readLabels } from "./labels.ts";
 import { mergeRecords, parseJsonl, serializeJsonl } from "./merge.ts";
-import { buildBetterskillsRecord, buildDesignEvalRecord, buildPiRecord, makeContext } from "./record.ts";
+import { buildEvalDirRecord, buildDesignEvalRecord, buildPiRecord, makeContext } from "./record.ts";
 import type { Context, GitPort, ReviewRecord } from "./record.ts";
-import { readBetterskillsReviews, readDesignEvalRuns } from "./sources/betterskills.ts";
-import type { BetterskillsReview } from "./sources/betterskills.ts";
+import { readEvalDirReviews, readDesignEvalRuns } from "./sources/eval-dir.ts";
+import type { EvalDirReview } from "./sources/eval-dir.ts";
 import { scanSession, sessionEvents, TOP_LEVEL_CALL_ID } from "./sources/pi-sessions.ts";
 import type { PiReview, SessionEvent, SessionScan } from "./sources/pi-sessions.ts";
 import { parseRunLog, runLogKey } from "./sources/run-log.ts";
@@ -50,11 +50,11 @@ type Options = {
   out: string;
   sessions: string;
   runlog: string;
-  handoffs: string;
+  evalDir: string | null;
   piSetup: string;
   labels: string;
   withPr: boolean;
-  bsRepo: string;
+  evalRepo: string | null;
 };
 
 type Deps = { git?: GitPort; gitLog?: Runner; gh?: Runner };
@@ -66,22 +66,22 @@ function parseOptions(argv: string[]): Options {
       out: { type: "string", default: join(homedir(), ".pi/agent/evals/reviews.jsonl") },
       sessions: { type: "string", default: join(homedir(), ".pi/agent/sessions") },
       runlog: { type: "string", default: join(homedir(), ".pi/agent/evals/subagent-runs.jsonl") },
-      handoffs: { type: "string", default: process.env.PI_REVIEWER_EVALS_HANDOFFS ?? join(homedir(), "Documents/betterskills-handoffs") },
+      "eval-dir": { type: "string" },
       "pi-setup": { type: "string", default: join(homedir(), "pi-setup") },
       labels: { type: "string", default: join(homedir(), ".pi/agent/evals/labels.jsonl") },
       "with-pr": { type: "boolean", default: false },
-      "bs-repo": { type: "string", default: "cfinity/betterskills-frontend" },
+      "eval-repo": { type: "string" },
     },
   });
   return {
     out: values.out,
     sessions: values.sessions,
     runlog: values.runlog,
-    handoffs: values.handoffs,
+    evalDir: values["eval-dir"] ?? process.env.PI_EVAL_DIR ?? null,
     piSetup: values["pi-setup"],
     labels: values.labels,
     withPr: values["with-pr"],
-    bsRepo: values["bs-repo"],
+    evalRepo: values["eval-repo"] ?? process.env.PI_EVAL_REPO ?? null,
   };
 }
 
@@ -106,7 +106,7 @@ function scanAll(dir: string) {
     const scan = scanSession(text);
     events.set(scan.id, sessionEvents(text));
     reviews.push(...scan.reviews);
-    if (scan.name?.startsWith("bs-")) named.set(scan.name, { ...scan, reviews: [] });
+    if (scan.name) named.set(scan.name, { ...scan, reviews: [] });
   }
   return { reviews, named, events };
 }
@@ -158,36 +158,44 @@ function addPiRecords(into: Collector, reviews: PiReview[], logs: Map<string, Ru
   }
 }
 
-type BetterskillsMatch = BetterskillsReview & { session: SessionScan | null };
+type EvalDirMatch = EvalDirReview & { session: SessionScan | null };
 
-function matchBetterskills(handoffs: string, named: Map<string, SessionScan>): BetterskillsMatch[] {
-  return readBetterskillsReviews(handoffs).map((review) => ({
-    ...review,
-    session: named.get(`bs-${review.phase}-rv${review.n}`) ?? null,
-  }));
+// A chain names a review session "<phase>-rv<N>", optionally behind its own prefix ("app-E1-rv2").
+export function sessionFor<T>(named: Map<string, T>, phase: string, n: number): T | null {
+  const key = `${phase}-rv${n}`;
+  const exact = named.get(key);
+  if (exact) return exact;
+  const prefixed = [...named.keys()].filter((name) => name.endsWith(`-${key}`)).sort();
+  return prefixed.length > 0 ? (named.get(prefixed[0]) ?? null) : null;
 }
 
-function addBetterskillsRecords(into: Collector, matches: BetterskillsMatch[], ctx: Context, defaultRepo: string): void {
+function matchEvalDir(evalDir: string | null, named: Map<string, SessionScan>): EvalDirMatch[] {
+  if (!evalDir) return [];
+  return readEvalDirReviews(evalDir).map((review) => ({ ...review, session: sessionFor(named, review.phase, review.n) }));
+}
+
+function addEvalDirRecords(into: Collector, matches: EvalDirMatch[], ctx: Context, defaultRepo: string | null): void {
   for (const { session, ...review } of matches) {
-    addRecord(into, buildBetterskillsRecord({ ...review, session, defaultRepo }, ctx), session?.cwd);
+    addRecord(into, buildEvalDirRecord({ ...review, session, defaultRepo }, ctx), session?.cwd);
   }
 }
 
-function addDesignEvalRecords(into: Collector, handoffs: string, defaultRepo: string): void {
-  for (const run of readDesignEvalRuns(handoffs)) addRecord(into, buildDesignEvalRecord({ ...run, defaultRepo }), null);
+function addDesignEvalRecords(into: Collector, evalDir: string | null, defaultRepo: string | null): void {
+  if (!evalDir) return;
+  for (const run of readDesignEvalRuns(evalDir)) addRecord(into, buildDesignEvalRecord({ ...run, defaultRepo }), null);
 }
 
 function collect(options: Options, git: GitPort): Collected {
   const ctx = makeContext(git, options.piSetup);
   const { reviews: scanned, named, events } = scanAll(options.sessions);
-  const matches = matchBetterskills(options.handoffs, named);
+  const matches = matchEvalDir(options.evalDir, named);
   const covered = new Set(matches.flatMap((m) => (m.session ? [m.session.id] : [])));
   const reviews = scanned.filter((r) => r.toolCallId !== TOP_LEVEL_CALL_ID || !covered.has(r.sessionId));
   const { logs, unparsable } = readRunLog(options.runlog);
   const into: Collector = { records: [], cwds: new Map() };
   addPiRecords(into, reviews, logs, ctx);
-  addBetterskillsRecords(into, matches, ctx, options.bsRepo);
-  addDesignEvalRecords(into, options.handoffs, options.bsRepo);
+  addEvalDirRecords(into, matches, ctx, options.evalRepo);
+  addDesignEvalRecords(into, options.evalDir, options.evalRepo);
   return { ...into, unparsable, events };
 }
 
@@ -230,7 +238,7 @@ function signalEnv(collected: Collected, options: Options, git: GitPort, deps: D
     eventsOf: (r) => collected.events.get(r.session_id ?? "") ?? [],
     commits: (cwd, since, until, head) => gitCommits(gitLog, cwd, since, until, head),
     prComments: options.withPr ? (cwd, repo, since) => fetchPrComments(gh, git.remoteUrl, cwd, repo, since) : null,
-    designSummary: (phase) => readDesignSummary(options.handoffs, phase),
+    designSummary: (phase) => (options.evalDir ? readDesignSummary(options.evalDir, phase) : null),
   };
 }
 

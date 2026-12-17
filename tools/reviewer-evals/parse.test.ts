@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { blindIssues, failListItems, parseDesignEvalSummary } from "./parse.ts";
 import {
   firstLine,
-  parseBetterskillsReview,
+  parseEvalDirReview,
   parseChainStatus,
   parseReviewOutput,
   repoFromRemote,
@@ -94,7 +94,7 @@ test("missing SHAs give nulls", () => {
   assert.deepEqual(r.files, []);
 });
 
-test("betterskills review: verdict line, FAIL rows as issues", () => {
+test("eval-dir review: verdict line, FAIL rows as issues", () => {
   const md = [
     "# E1 blind visual review 1",
     "",
@@ -105,17 +105,17 @@ test("betterskills review: verdict line, FAIL rows as issues", () => {
     "",
     "VERDICT: FAIL",
   ].join("\n");
-  const r = parseBetterskillsReview(md, null);
+  const r = parseEvalDirReview(md, null);
   assert.equal(r.verdict, "fail");
   assert.deepEqual(r.verdictRule, ["verdict-line:fail"]);
   assert.deepEqual(r.issues, ["header | FAIL | order differs"]);
 });
 
-test("betterskills review without verdict line falls back to chain status then rows", () => {
+test("eval-dir review without verdict line falls back to chain status then rows", () => {
   const md = "| a | pass | x |\n";
-  assert.deepEqual(parseBetterskillsReview(md, "fail").verdictRule, ["chain-status:fail"]);
-  assert.equal(parseBetterskillsReview(md, null).verdict, "pass");
-  assert.deepEqual(parseBetterskillsReview("| a | FAIL | x |", null).verdictRule, ["table-rows"]);
+  assert.deepEqual(parseEvalDirReview(md, "fail").verdictRule, ["chain-status:fail"]);
+  assert.equal(parseEvalDirReview(md, null).verdict, "pass");
+  assert.deepEqual(parseEvalDirReview("| a | FAIL | x |", null).verdictRule, ["table-rows"]);
 });
 
 test("chain status parser keys by label and number", () => {
@@ -127,9 +127,9 @@ test("chain status parser keys by label and number", () => {
 });
 
 test("repoFromRemote handles ssh and https", () => {
-  assert.equal(repoFromRemote("git@github.com:cfinity/app.git"), "cfinity/app");
-  assert.equal(repoFromRemote("https://github.com/cfinity/app"), "cfinity/app");
-  assert.equal(repoFromRemote("https://github.com/cfinity/app.git\n"), "cfinity/app");
+  assert.equal(repoFromRemote("git@github.com:acme/app.git"), "acme/app");
+  assert.equal(repoFromRemote("https://github.com/acme/app"), "acme/app");
+  assert.equal(repoFromRemote("https://github.com/acme/app.git\n"), "acme/app");
   assert.equal(repoFromRemote(null), null);
   assert.equal(repoFromRemote(""), null);
 });
@@ -151,7 +151,7 @@ test("files without backticks keep the path before the line range", () => {
 });
 
 test("single FAIL row without a verdict line fails", () => {
-  assert.equal(parseBetterskillsReview("| a | FAIL | x |", null).verdict, "fail");
+  assert.equal(parseEvalDirReview("| a | FAIL | x |", null).verdict, "fail");
 });
 
 test("repoFromRemote accepts a two segment path", () => {
@@ -276,29 +276,29 @@ test("a none line above sub-headed findings still counts those findings", () => 
   assert.deepEqual(r.issues[0], "1. file.ts:93 \u2014 bug");
 });
 
-test("betterskills: FAIL cells with a detail count as fail rows", () => {
+test("eval-dir: FAIL cells with a detail count as fail rows", () => {
   const md = "| Item | Result |\n|---|---|\n| header | PASS |\n| layout | FAIL: design 324 px, ours 350 px |\n\nVERDICT: FAIL\n";
-  const parsed = parseBetterskillsReview(md, null);
+  const parsed = parseEvalDirReview(md, null);
   assert.equal(parsed.verdict, "fail");
   assert.deepEqual(parsed.issues, ["layout | FAIL: design 324 px, ours 350 px"]);
 });
 
-test("betterskills: a FAIL cell in the first column alone is not a fail row", () => {
-  assert.deepEqual(parseBetterskillsReview("| FAIL | count |\n|---|---|\n| a | PASS |\n", null).issues, []);
+test("eval-dir: a FAIL cell in the first column alone is not a fail row", () => {
+  assert.deepEqual(parseEvalDirReview("| FAIL | count |\n|---|---|\n| a | PASS |\n", null).issues, []);
 });
 
-test("betterskills: multi-column rows with FAIL details are kept once", () => {
+test("eval-dir: multi-column rows with FAIL details are kept once", () => {
   const md = "| Item | 390 light | 390 dark |\n|---|---|---|\n| bookmark | FAIL: missing | FAIL: missing |\n| chip | PASS | PASS |\n";
-  assert.deepEqual(parseBetterskillsReview(md, null).issues, ["bookmark | FAIL: missing | FAIL: missing"]);
+  assert.deepEqual(parseEvalDirReview(md, null).issues, ["bookmark | FAIL: missing | FAIL: missing"]);
 });
 
-test("betterskills: FAIL list items are the issues when no table row fails", () => {
+test("eval-dir: FAIL list items are the issues when no table row fails", () => {
   const md = "## Results\nAll rows pass.\n\n## FAIL list\n1. streak-home-tile 390: width 350 vs design 358.\n2. divider colour grey, design green.\n\nVERDICT: FAIL\n";
   assert.deepEqual(failListItems(md), ["streak-home-tile 390: width 350 vs design 358.", "divider colour grey, design green."]);
-  assert.deepEqual(parseBetterskillsReview(md, null).issues, failListItems(md));
+  assert.deepEqual(parseEvalDirReview(md, null).issues, failListItems(md));
 });
 
-test("betterskills: a FAIL list that says none gives no issues", () => {
+test("eval-dir: a FAIL list that says none gives no issues", () => {
   assert.deepEqual(failListItems("## FAIL list\n- None\n"), []);
 });
 
@@ -339,8 +339,8 @@ test("design eval summary: all passing results give a pass with no issues", () =
   assert.deepEqual(parseDesignEvalSummary([{ name: "a", pass: true }]), { verdict: "pass", issues: [] });
 });
 
-test("betterskills: P/F legend cells and a Findings that cause FAIL list are parsed", () => {
+test("eval-dir: P/F legend cells and a Findings that cause FAIL list are parsed", () => {
   const md = "## Findings that cause FAIL\n1. Counter 12 vs 14 px.\n\n## course\n| Item | 390 light |\n|---|---|\n| type sizes | F: counter 12 vs 14 px |\n| spacing | F |\n| header | P |\n| footer | Fine |\n";
   assert.deepEqual(failListItems(md), ["Counter 12 vs 14 px."]);
-  assert.deepEqual(parseBetterskillsReview(md, null).issues, ["type sizes | F: counter 12 vs 14 px", "spacing | F"]);
+  assert.deepEqual(parseEvalDirReview(md, null).issues, ["type sizes | F: counter 12 vs 14 px", "spacing | F"]);
 });

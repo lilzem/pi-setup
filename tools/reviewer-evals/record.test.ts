@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDesignEvalRecord, bsDesignEvalId, isBlindPrompt } from "./record.ts";
+import { buildDesignEvalRecord, evalDirDesignEvalId, isBlindPrompt } from "./record.ts";
 import { createHash } from "node:crypto";
 import {
   assessHumanEdit,
-  buildBetterskillsRecord,
+  buildEvalDirRecord,
   buildPiRecord,
-  bsReviewId,
+  evalDirReviewId,
   makeContext,
   piReviewId,
 } from "./record.ts";
@@ -50,13 +50,13 @@ const review = (over: Partial<PiReview> = {}): PiReview => ({
 
 test("ids are the first 16 hex of the documented hashes", () => {
   assert.equal(piReviewId("s1", "tc", 0), sha("s1|tc|0").slice(0, 16));
-  assert.equal(bsReviewId("E1", 2), sha("bs|E1|2").slice(0, 16));
+  assert.equal(evalDirReviewId("E1", 2), sha("bs|E1|2").slice(0, 16));
 });
 
 test("pi record has every key with derived values", () => {
   const r = buildPiRecord(review(), null, ctx);
   assert.deepEqual(Object.keys(r), [
-    "review_id", "source", "reviewer_kind", "session_id", "ts", "repo", "task", "reviewer_model",
+    "review_id", "source", "reviewer_kind", "session_id", "ts", "repo", "task", "reviewer_model", "reviewer_provider",
     "reviewer_prompt_version", "reviewer_prompt_commit", "verdict", "verdict_rule", "issues", "loop", "human_edited_after_pass",
     "signal", "head_sha", "base_sha", "files", "cost_usd", "duration_ms", "output", "human_label", "human_note",
     "miss_signals",
@@ -128,17 +128,17 @@ test("assessHumanEdit: no activity is null", () => {
   assert.deepEqual(assessHumanEdit([], ["a"], "/w"), { value: null, signal: "no activity after pass in session" });
 });
 
-test("betterskills record", () => {
+test("eval-dir record", () => {
   const prompt = "Review E1 blind visual review 1 of phase E1";
-  const r = buildBetterskillsRecord(
+  const r = buildEvalDirRecord(
     {
       phase: "E1", n: 1, md: "| a | FAIL | bad |\n\nVERDICT: FAIL\n", statusVerdict: null, fallbackTs: "2026-02-02T00:00:00Z",
       session: { id: "bs1", cwd: "/work/app", startedAt: "2026-02-01T00:00:00Z", firstUserText: prompt, firstModel: "opus", totalCostUsd: 1.5 },
     },
     ctx,
   );
-  assert.equal(r.review_id, bsReviewId("E1", 1));
-  assert.equal(r.source, "betterskills-chain");
+  assert.equal(r.review_id, evalDirReviewId("E1", 1));
+  assert.equal(r.source, "eval-dir-review");
   assert.equal(r.reviewer_kind, "blind");
   assert.equal(r.session_id, "bs1");
   assert.equal(r.ts, "2026-02-01T00:00:00Z");
@@ -156,8 +156,8 @@ test("betterskills record", () => {
   assert.deepEqual(r.miss_signals, []);
 });
 
-test("betterskills record without a session uses fallback ts and nulls", () => {
-  const r = buildBetterskillsRecord(
+test("eval-dir record without a session uses fallback ts and nulls", () => {
+  const r = buildEvalDirRecord(
     { phase: "E2", n: 1, md: "VERDICT: PASS", statusVerdict: null, fallbackTs: "2026-02-02T00:00:00Z", session: null },
     ctx,
   );
@@ -231,20 +231,20 @@ test("pi: a normal reviewer prompt stays claim-check", () => {
   assert.equal(isBlindPrompt("  You are a blind visual reviewer."), true);
 });
 
-test("betterskills: a review without a session falls back to the default repo", () => {
-  const r = buildBetterskillsRecord({ phase: "E0", n: 1, md: "VERDICT: PASS\n", statusVerdict: null, fallbackTs: "2026-12-14T00:00:00Z", session: null, defaultRepo: "acme/bs" }, ctx);
+test("eval-dir: a review without a session falls back to the default repo", () => {
+  const r = buildEvalDirRecord({ phase: "E0", n: 1, md: "VERDICT: PASS\n", statusVerdict: null, fallbackTs: "2026-12-14T00:00:00Z", session: null, defaultRepo: "acme/bs" }, ctx);
   assert.equal(r.repo, "acme/bs");
 });
 
 test("design eval record: kind, task, round from the -rN suffix and stable id", () => {
   const r = buildDesignEvalRecord({ phase: "CHAPR-r7", generatedAt: "2026-12-16T22:06:52.687Z", command: "bun run eval:design", results: [{ name: "phone-ai", pass: false }], defaultRepo: "acme/bs" });
-  assert.equal(r.source, "betterskills-design-eval");
+  assert.equal(r.source, "eval-dir-design-eval");
   assert.equal(r.reviewer_kind, "design-eval");
   assert.equal(r.task, "CHAPR-r7 design eval");
   assert.equal(r.loop, 7);
   assert.equal(r.verdict, "fail");
   assert.equal(r.repo, "acme/bs");
-  assert.equal(r.review_id, bsDesignEvalId("CHAPR-r7"));
+  assert.equal(r.review_id, evalDirDesignEvalId("CHAPR-r7"));
   assert.deepEqual(r.issues, ["eval | FAIL | phone-ai failed"]);
   assert.equal(buildDesignEvalRecord({ phase: "CHAP", generatedAt: "t", command: null, results: [] }).loop, null);
 });
@@ -269,3 +269,14 @@ test("pi: a marker line still wins over prose, and prose is ignored for non-blin
   const claim = buildPiRecord(review({ output: output + "\nThe verdict is FAIL." }), null, ctx);
   assert.equal(claim.verdict, "pass");
 });
+
+test("reviewer_provider for Claude, OpenAI and DeepSeek reviewers, and think tags never reach the verdict", () => {
+  assert.equal(buildPiRecord(review({ model: "claude-sonnet-5-5" }), null, ctx).reviewer_provider, "anthropic");
+  assert.equal(buildPiRecord(review({ model: "openai/gpt-5" }), null, ctx).reviewer_provider, "openai");
+  assert.equal(buildPiRecord(review({ model: "deepseek-chat", provider: "deepseek" }), null, ctx).reviewer_provider, "deepseek");
+  assert.equal(buildPiRecord(review({ model: null }), null, ctx).reviewer_provider, null);
+  const r = buildPiRecord(review({ output: "<think>VERDICT: FAIL and Critical issues</think>\nVERDICT: PASS" }), null, ctx);
+  assert.equal(r.verdict, "pass");
+  assert.equal(r.output, "VERDICT: PASS");
+});
+

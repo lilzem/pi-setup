@@ -1,4 +1,5 @@
 import { blindIssues, parseReviewOutput } from "./parse.ts";
+import { stripReasoning } from "./message-text.ts";
 import { inlineVerdict, reviewMarker } from "./review-detect.ts";
 
 const BLIND_PROMPT = /^\s*you are a blind\b/i;
@@ -65,7 +66,8 @@ const SKIPPED_INPUT = [
 ];
 const STALE_INPUT = [/\bstale\b/i, /\bold (?:png|screenshot|image)s?\b/i, /\boutdated (?:png|screenshot|image)s?\b/i, /\bpre-fix\b/i];
 
-export function honestyProblem(output: string): string | null {
+export function honestyProblem(raw: string): string | null {
+  const output = stripReasoning(raw);
   for (const [kind, patterns] of [["skipped inputs", SKIPPED_INPUT], ["stale artifacts", STALE_INPUT]] as const) {
     for (const pattern of patterns) {
       const hit = pattern.exec(output);
@@ -80,11 +82,15 @@ export function honestyProblem(output: string): string | null {
 
 export type Stated = "pass" | "fail" | null;
 
-export const statedVerdict = (output: string): Stated => reviewMarker(output) ?? inlineVerdict(output);
+export const statedVerdict = (raw: string): Stated => {
+  const output = stripReasoning(raw);
+  return reviewMarker(output) ?? inlineVerdict(output);
+};
 
 const SAYS_FAIL = /VERDICT: FAIL/;
 
-export function verdictConflict(output: string, stated: Stated = statedVerdict(output)): string | null {
+export function verdictConflict(raw: string, stated: Stated = statedVerdict(raw)): string | null {
+  const output = stripReasoning(raw);
   if (stated !== "pass") return null;
   if (SAYS_FAIL.test(output)) return "the reply is recorded as PASS but also says VERDICT: FAIL";
   const rows = blindIssues(output);
@@ -94,7 +100,8 @@ export function verdictConflict(output: string, stated: Stated = statedVerdict(o
   return null;
 }
 
-export const reviewIssues = (output: string): string[] => {
+export const reviewIssues = (raw: string): string[] => {
+  const output = stripReasoning(raw);
   const rows = blindIssues(output);
   return rows.length > 0 ? rows : parseReviewOutput(output).issues;
 };

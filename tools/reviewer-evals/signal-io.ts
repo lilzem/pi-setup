@@ -69,8 +69,8 @@ export function fetchPrComments(
   return out ? parsePrComments(out) : [];
 }
 
-export function readDesignSummary(handoffs: string, phase: string): DesignSummary | null {
-  const path = join(handoffs, "evals", phase, "summary.json");
+export function readDesignSummary(evalDir: string, phase: string): DesignSummary | null {
+  const path = join(evalDir, "evals", phase, "summary.json");
   if (!existsSync(path)) return null;
   try {
     const raw = JSON.parse(readFileSync(path, "utf8")) as { generatedAt?: string; results?: Array<{ name: string; pass: boolean }> };

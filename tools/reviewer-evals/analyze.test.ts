@@ -84,13 +84,13 @@ test("coverage counts totals, labeled, source/kind and repo", () => {
   const text = coverage([
     labeled("fail", "broken"),
     rec(),
-    rec({ source: "betterskills-chain", reviewer_kind: "blind", repo: "org/b" }),
+    rec({ source: "eval-dir-review", reviewer_kind: "blind", repo: "org/b" }),
     rec({ repo: null }),
   ]);
   assert.match(text, /Total records: 4/);
   assert.match(text, /Labeled records: 1/);
   assert.match(text, /\| pi-subagent \/ claim-check \| 3 \|/);
-  assert.match(text, /\| betterskills-chain \/ blind \| 1 \|/);
+  assert.match(text, /\| eval-dir-review \/ blind \| 1 \|/);
   assert.match(text, /\| org\/b \| 1 \|/);
   assert.match(text, /\| \(none\) \| 1 \|/);
 });
@@ -188,13 +188,13 @@ test("loadCategories reads a file or returns null", () => {
 const session = (id: string, verdicts: ("pass" | "fail")[], over: Partial<Rec> = {}, issues: string[][] = []) =>
   verdicts.map((verdict, i) => rec({ session_id: id, loop: i + 1, verdict, issues: issues[i] ?? [], ...over }));
 
-test("groupTasks starts a new task at loop 1 and groups betterskills by phase", () => {
+test("groupTasks starts a new task at loop 1 and groups eval-dir records by phase", () => {
   const tasks = groupTasks([
     ...session("s1", ["fail", "pass", "pass"]),
     ...session("s2", ["pass"]),
     ...session("s1", ["fail"]),
-    ...[1, 2].map((n) => rec({ source: "betterskills-chain", reviewer_kind: "blind", session_id: `b${n}`, loop: n, task: "E1 blind visual review" })),
-    rec({ source: "betterskills-chain", reviewer_kind: "blind", task: "E2 blind visual review", loop: 1 }),
+    ...[1, 2].map((n) => rec({ source: "eval-dir-review", reviewer_kind: "blind", session_id: `b${n}`, loop: n, task: "E1 blind visual review" })),
+    rec({ source: "eval-dir-review", reviewer_kind: "blind", task: "E2 blind visual review", loop: 1 }),
   ]);
   assert.deepEqual(tasks.map((t) => t.rounds.length), [3, 1, 1, 2, 1]);
 });
@@ -390,7 +390,7 @@ test("main accepts repeatable --registry flags", () => {
 });
 
 test("groupTasks groups design eval reruns of one phase (-rN) into one task", () => {
-  const de = (phase: string, ts: string) => rec({ source: "betterskills-design-eval", reviewer_kind: "design-eval", task: phase + " design eval", ts, session_id: null });
+  const de = (phase: string, ts: string) => rec({ source: "eval-dir-design-eval", reviewer_kind: "design-eval", task: phase + " design eval", ts, session_id: null });
   const tasks = groupTasks([de("CHAPR-r0", "2026-12-16T01:00:00Z"), de("CHAPR-r1", "2026-12-16T02:00:00Z"), de("CHAP", "2026-12-16T00:00:00Z")]);
   assert.deepEqual(tasks.map((t) => t.rounds.map((r) => r.task)), [["CHAP design eval"], ["CHAPR-r0 design eval", "CHAPR-r1 design eval"]]);
 });

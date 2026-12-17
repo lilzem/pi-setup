@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Rec } from "./analyze.ts";
 
@@ -16,7 +16,6 @@ const HALVED = 0.5;
 const here = import.meta.dirname;
 
 export const GENERIC_REGISTRY = join(here, "targets.json");
-export const REGISTRY_DIR = join(here, "registries");
 
 const plain = (text: string) => text.replace(/[`*]/g, "");
 const matches = (patterns: string[], text: string) => patterns.some((p) => new RegExp(p, "i").test(plain(text)));
@@ -33,10 +32,11 @@ function validate(registry: Registry, path: string): Registry {
 export const loadRegistries = (paths: string[]): Registry[] =>
   paths.map((path) => validate(JSON.parse(readFileSync(path, "utf8")) as Registry, path));
 
-export function registryPaths(extra: string[]): string[] {
-  if (extra.length > 0) return [GENERIC_REGISTRY, ...extra];
-  const files = existsSync(REGISTRY_DIR) ? readdirSync(REGISTRY_DIR).filter((f) => f.endsWith(".json")).sort() : [];
-  return [GENERIC_REGISTRY, ...files.map((f) => join(REGISTRY_DIR, f))];
+// Repo registries live with their repo, not here: pass them with --registry or a
+// path-list (":"-separated) in PI_EVAL_REGISTRY.
+export function registryPaths(extra: string[], env: string | undefined = process.env.PI_EVAL_REGISTRY): string[] {
+  const fromEnv = (env ?? "").split(":").filter(Boolean);
+  return [GENERIC_REGISTRY, ...new Set([...extra, ...fromEnv])];
 }
 
 export const coveredBy = (issue: string, repo: string, registries: Registry[]): string[] =>

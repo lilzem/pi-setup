@@ -8,7 +8,7 @@ const rec = (over: Partial<Rec> = {}): Rec => {
   counter++;
   return {
     review_id: "r" + String(counter).padStart(15, "0"),
-    source: "betterskills-chain",
+    source: "eval-dir-review",
     reviewer_kind: "blind",
     session_id: "s" + String(counter).padStart(7, "0"),
     ts: new Date(Date.UTC(2026, 0, 1) + counter * 1000).toISOString(),
@@ -44,7 +44,7 @@ test("G1: the three known false passes fail and clean passes pass", () => {
 test("G1: fail verdicts, design-eval records and signal-free passes are handled", () => {
   const run = falsePass([
     rec({ verdict: "fail", miss_signals: [{ kind: "later-review" }] as never }),
-    rec({ reviewer_kind: "design-eval", source: "betterskills-design-eval" } as Partial<Rec>),
+    rec({ reviewer_kind: "design-eval", source: "eval-dir-design-eval" } as Partial<Rec>),
     rec({ reviewer_kind: "claim-check", source: "pi-subagent" } as Partial<Rec>),
   ]);
   assert.equal(run.cases.length, 1);

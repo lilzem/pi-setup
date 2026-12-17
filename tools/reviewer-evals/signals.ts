@@ -129,7 +129,7 @@ export function detectPrThread(pass: SignalRecord, comments: PrComment[]): MissS
 }
 
 export const phaseOf = (pass: Pick<SignalRecord, "source" | "task">): string | null =>
-  pass.source === "betterskills-chain" ? (PHASE_TASK.exec(pass.task)?.[1] ?? null) : null;
+  pass.source === "eval-dir-review" ? (PHASE_TASK.exec(pass.task)?.[1] ?? null) : null;
 
 export function detectDesignEvalFail(pass: SignalRecord, summary: DesignSummary | null): MissSignal[] {
   const phase = phaseOf(pass);

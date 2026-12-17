@@ -49,7 +49,7 @@ const bump = (counts: Record<string, number>, key: string) => {
 const sortedUnique = (values: string[]) => [...new Set(values)].sort();
 
 export function areaKey(text: string, source: string): string | null {
-  if (source === "betterskills-chain" || source === "betterskills-design-eval") return text.split("|")[0].trim().toLowerCase() || null;
+  if (source === "eval-dir-review" || source === "eval-dir-design-eval") return text.split("|")[0].trim().toLowerCase() || null;
   const property = text.match(PROPERTY)?.[1].toLowerCase();
   if (!property) return null;
   const reference = text.match(REFERENCE)?.[1];
@@ -87,7 +87,7 @@ function members(records: Rec[], registries: Registry[], repeats: Set<string>, f
   return kept;
 }
 
-const CHECKLIST_SOURCES = new Set(["betterskills-chain", "betterskills-design-eval"]);
+const CHECKLIST_SOURCES = new Set(["eval-dir-review", "eval-dir-design-eval"]);
 const checklistArea = (m: Member) => (CHECKLIST_SOURCES.has(m.source) ? m.area : null);
 const otherChecklistRow = (a: Member, b: Member) => {
   const [x, y] = [checklistArea(a), checklistArea(b)];
@@ -115,7 +115,7 @@ export function classify(cluster: { members: { text: string; source: string }[] 
   const total = cluster.members.length;
   const count = (test: (m: { text: string; source: string }) => boolean) => cluster.members.filter(test).length;
   const rules: [CheckType, string, (m: { text: string; source: string }) => boolean][] = [
-    ["design-eval", "measurement or betterskills-chain", (m) => MEASUREMENT.test(m.text) || m.source === "betterskills-chain" || m.source === "betterskills-design-eval"],
+    ["design-eval", "measurement or eval-dir-review", (m) => MEASUREMENT.test(m.text) || m.source === "eval-dir-review" || m.source === "eval-dir-design-eval"],
     ["eval-script", "tokens, duplication or structure", (m) => STRUCTURE.test(m.text)],
     ["lint", "path:line plus code construct", (m) => REFERENCE.test(m.text) && CODE_CONSTRUCT.test(m.text)],
   ];
@@ -170,7 +170,7 @@ const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 
 export function registryFor(repo: string, registries: Registry[]): string {
   const own = registries.find((r) => r.repo === repo && r.path);
-  return own?.path ?? `tools/reviewer-evals/registries/${basename(repo)}.json`;
+  return own?.path ?? `a registry file for ${repo} (pass it with --registry or PI_EVAL_REGISTRY)`;
 }
 
 export function brief(c: Candidate, registries: Registry[]): string {

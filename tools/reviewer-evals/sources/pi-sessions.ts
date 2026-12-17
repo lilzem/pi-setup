@@ -13,6 +13,7 @@ export type PiReview = {
   task: string;
   output: string;
   model: string | null;
+  provider?: string | null;
   costUsd: number | null;
   loop: number | null;
   after: AfterEvent[] | null;
@@ -25,6 +26,7 @@ export type SessionScan = {
   startedAt: string | null;
   firstUserText: string | null;
   firstModel: string | null;
+  firstProvider?: string | null;
   totalCostUsd: number | null;
   reviews: PiReview[];
 };
@@ -34,6 +36,7 @@ type Message = {
   role?: string;
   content?: unknown;
   model?: string;
+  provider?: string;
   toolName?: string;
   toolCallId?: string;
   details?: { results?: Array<Record<string, unknown>> };
@@ -89,6 +92,7 @@ function noteMessage(scan: SessionScan, message: Message): void {
   if (message.role === "user") scan.firstUserText ??= textOf(message.content);
   if (message.role !== "assistant") return;
   scan.firstModel ??= message.model ?? null;
+  scan.firstProvider ??= message.provider ?? null;
   const cost = message.usage?.cost?.total;
   if (typeof cost === "number") scan.totalCostUsd = (scan.totalCostUsd ?? 0) + cost;
 }
@@ -159,6 +163,7 @@ function topLevelReview(scan: SessionScan, final: FinalReply | null): PiReview |
     task: final.turn.prompt,
     output: final.text,
     model: scan.firstModel,
+    provider: scan.firstProvider ?? null,
     costUsd: final.turn.costUsd,
     loop: null,
     after: null,
@@ -177,6 +182,7 @@ function reviewFrom(
     task: typeof result.task === "string" ? result.task : "",
     output,
     model: typeof result.model === "string" ? result.model : null,
+    provider: typeof result.provider === "string" ? result.provider : null,
     costUsd: typeof cost === "number" ? cost : null,
     after: [],
   };

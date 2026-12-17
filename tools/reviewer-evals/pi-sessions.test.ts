@@ -250,3 +250,16 @@ test("sessionEvents flags subagent results that are reviews by marker", () => {
   const text = [header, reviewResult("tc1", "t2", [result("check", "VERDICT: PASS\n", { agent: "worker" })])].join("\n");
   assert.equal(sessionEvents(text)[0].reviewer, true);
 });
+
+test("provider-agnostic: DeepSeek think tags, OpenAI string content and the message provider", () => {
+  const ds = result("Review it", "", { model: "deepseek-reasoner", provider: "deepseek", messages: [{ role: "assistant", content: "<think>VERDICT: PASS</think>\n| a | FAIL | x |\nVERDICT: FAIL" }] });
+  const oa = result("Review it", "", { model: "gpt-5", messages: [{ role: "assistant", content: [{ type: "reasoning", summary: [] }, { type: "output_text", text: "VERDICT: PASS" }] }] });
+  const reply = j({ type: "message", timestamp: "2026-01-01T00:00:01Z", message: { role: "assistant", provider: "openai", model: "gpt-5", content: "hi" } });
+  const scan = scanSession([header, user("go", "2026-01-01T00:00:00Z"), reply, reviewResult("tc", "2026-01-01T00:00:02Z", [ds, oa])].join("\n"));
+  assert.equal(scan.firstProvider, "openai");
+  assert.equal(scan.reviews[0].output, "| a | FAIL | x |\nVERDICT: FAIL");
+  assert.equal(scan.reviews[0].provider, "deepseek");
+  assert.equal(scan.reviews[1].output, "VERDICT: PASS");
+  assert.equal(scan.reviews[1].provider, null);
+});
+

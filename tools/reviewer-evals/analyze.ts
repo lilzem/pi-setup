@@ -181,9 +181,9 @@ export type Task = { repo: string; kind: string; rounds: Rec[] };
 
 const phaseOf = (r: Rec) => r.task.replace(/ (blind visual review|design eval)$/, "");
 
-const isBetterskills = (r: Rec) => r.source === "betterskills-chain" || r.source === "betterskills-design-eval";
+const isEvalDir = (r: Rec) => r.source === "eval-dir-review" || r.source === "eval-dir-design-eval";
 const evalTask = (r: Rec) => (r.reviewer_kind === "design-eval" ? phaseOf(r).replace(/-r\d+$/, "") : phaseOf(r));
-const taskKey = (r: Rec) => (isBetterskills(r) ? `bs|${r.reviewer_kind}|${evalTask(r)}` : `${r.reviewer_kind}|${r.session_id}`);
+const taskKey = (r: Rec) => (isEvalDir(r) ? `bs|${r.reviewer_kind}|${evalTask(r)}` : `${r.reviewer_kind}|${r.session_id}`);
 const byTime = (a: Rec, b: Rec) => a.ts.localeCompare(b.ts) || (a.loop ?? 0) - (b.loop ?? 0);
 
 export function groupTasks(records: Rec[]): Task[] {
@@ -191,7 +191,7 @@ export function groupTasks(records: Rec[]): Task[] {
   const open = new Map<string, Task>();
   for (const r of [...records].sort(byTime)) {
     let task = open.get(taskKey(r));
-    if (!task || (!isBetterskills(r) && r.loop === 1)) {
+    if (!task || (!isEvalDir(r) && r.loop === 1)) {
       task = { repo: r.repo ?? "(none)", kind: r.reviewer_kind, rounds: [] };
       open.set(taskKey(r), task);
       tasks.push(task);

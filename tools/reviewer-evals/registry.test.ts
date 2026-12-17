@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { coveredBy, loadRegistries, noiseReason, ruleEffect } from "./registry.ts";
+import { coveredBy, loadRegistries, noiseReason, registryPaths, ruleEffect } from "./registry.ts";
 import type { Registry } from "./registry.ts";
 import type { Rec } from "./analyze.ts";
 
@@ -93,26 +93,8 @@ test("ruleEffect on repo * uses every repo", () => {
   assert.equal(ruleEffect(periods(0, 5, 0, 5), rule, "*").after.reviews, 6);
 });
 
-test("shipped registry files are valid", () => {
-  for (const file of ["targets.json", "registries/betterskills-frontend.json"]) {
-    const loaded = loadRegistries([join(import.meta.dirname, file)])[0];
-    assert.equal(loaded.schema, 1);
-  }
-  const bs = JSON.parse(readFileSync(join(import.meta.dirname, "registries/betterskills-frontend.json"), "utf8")) as Registry;
-  const cases: [string, boolean][] = [
-    ["Token --bg-card is defined only in _dark.sass", true],
-    ["Heading uses Geist, so the glyph width differs", true],
-    ["The learn card has no section title above it", true],
-    ["Header shows 12 courses but the design has no count", true],
-    ["Fixture data differs from the design mock", true],
-    ["Week strip highlights the wrong date", true],
-    ["Description text wraps to a third line", true],
-    ["Padding is 12px but design shows 16px", false],
-  ];
-  for (const [text, noisy] of cases) {
-    const isNoisy = noiseReason(text, "cfinity/betterskills-frontend", [bs]) !== null || coveredBy(text, "cfinity/betterskills-frontend", [bs]).length > 0;
-    assert.equal(isNoisy, noisy, text);
-  }
+test("the shipped generic registry is valid", () => {
+  assert.equal(loadRegistries([join(import.meta.dirname, "targets.json")])[0].schema, 1);
 });
 
 test("ruleEffect boundaries: shipped instant, five reviews, exact half", () => {
@@ -135,17 +117,10 @@ test("coveredBy ignores markdown code and emphasis marks in the issue text", () 
   assert.deepEqual(coveredBy("It is **defined only in** _dark.", "org/a", [registry()]), ["dark"]);
 });
 
-test("the betterskills dark-only-tokens rule covers the real reviewer phrasings", () => {
-  const registries = loadRegistries([join(import.meta.dirname, "registries", "betterskills-frontend.json")]);
-  const repo = "cfinity/betterskills-frontend";
-  const phrasings = [
-    "`--neutral-gray-5` is defined only in `_dark.sass:79`. Nothing in `_light.sass` or `_compat-dropped.sass` defines it.",
-    "`--neutral-gray-5` is defined only in `_dark.sass:79`. It is not defined in `_light.sass`.",
-    "`_light.sass` has no `--cont-action`. Only `_dark.sass:31` defines it.",
-    "The late-addition tokens are missing from `_light.sass`.",
-    "Fix: add `--neutral-gray-5: #0E110D` to `_light.sass`.",
-    "--surf-cont-primary and --surf-cont-quaternary are missing from light.sass.",
-  ];
-  for (const text of phrasings) assert.deepEqual(coveredBy(text, repo, registries), ["dark-only-tokens"], text);
-  assert.deepEqual(coveredBy("The dark theme card has low contrast.", repo, registries), []);
+test("registryPaths: targets.json first, then --registry files and PI_EVAL_REGISTRY paths, deduped", () => {
+  const paths = registryPaths(["/r/a.json"], "/r/b.json::/r/a.json");
+  assert.equal(paths.length, 3);
+  assert.match(paths[0], /targets\.json$/);
+  assert.deepEqual(paths.slice(1), ["/r/a.json", "/r/b.json"]);
+  assert.equal(registryPaths([], undefined).length, 1);
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { main, summarize } from "./extract.ts";
+import { main, sessionFor, summarize } from "./extract.ts";
 
 const j = (o: object) => JSON.stringify(o);
 const git = { remoteUrl: () => "git@github.com:acme/app.git", reviewerCommitBefore: () => "abc1234", reviewerPromptAt: () => Buffer.from("prompt") };
@@ -14,8 +14,8 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), "rev-eval-"));
   const sessions = join(root, "sessions", "--proj--");
   mkdirSync(sessions, { recursive: true });
-  const handoffs = join(root, "handoffs");
-  mkdirSync(join(handoffs, "evals", "E1"), { recursive: true });
+  const evalDir = join(root, "eval-dir");
+  mkdirSync(join(evalDir, "evals", "E1"), { recursive: true });
   writeFileSync(
     join(sessions, "a.jsonl"),
     [
@@ -37,10 +37,10 @@ function fixture() {
       j({ type: "message", timestamp: "2026-01-03T00:00:01Z", message: { role: "user", content: [{ type: "text", text: "Review E1 number 1" }] } }),
     ].join("\n"),
   );
-  writeFileSync(join(handoffs, "evals", "E1", "review-1.md"), "| a | FAIL | bad |\n\nVERDICT: FAIL\n");
-  writeFileSync(join(handoffs, "chain.status"), "15:49:00 E1-rv1 review 1 FAIL\n");
+  writeFileSync(join(evalDir, "evals", "E1", "review-1.md"), "| a | FAIL | bad |\n\nVERDICT: FAIL\n");
+  writeFileSync(join(evalDir, "chain.status"), "15:49:00 E1-rv1 review 1 FAIL\n");
   const out = join(root, "out", "reviews.jsonl");
-  const argv = ["--out", out, "--sessions", join(root, "sessions"), "--runlog", join(root, "missing.jsonl"), "--handoffs", handoffs, "--pi-setup", "/setup"];
+  const argv = ["--out", out, "--sessions", join(root, "sessions"), "--runlog", join(root, "missing.jsonl"), "--eval-dir", evalDir, "--pi-setup", "/setup"];
   return { out, argv, root };
 }
 
@@ -48,7 +48,7 @@ test("extract twice is byte-identical, keeps labels, no duplicates", () => {
   const { out, argv } = fixture();
   const summary = main(argv, { git });
   assert.match(summary, /pi-subagent: 1/);
-  assert.match(summary, /betterskills-chain: 1/);
+  assert.match(summary, /eval-dir-review: 1/);
   const first = readFileSync(out, "utf8");
   assert.equal(first.trim().split("\n").length, 2);
 
@@ -84,7 +84,7 @@ test("run-log entry merges with session entry into one record", () => {
 test("missing sources do not crash", () => {
   const root = mkdtempSync(join(tmpdir(), "rev-eval-empty-"));
   const out = join(root, "o.jsonl");
-  const summary = main(["--out", out, "--sessions", join(root, "s"), "--runlog", join(root, "r"), "--handoffs", join(root, "h"), "--pi-setup", root], { git });
+  const summary = main(["--out", out, "--sessions", join(root, "s"), "--runlog", join(root, "r"), "--eval-dir", join(root, "h"), "--pi-setup", root], { git });
   assert.match(summary, /total: 0/);
   assert.equal(readFileSync(out, "utf8"), "");
 });
@@ -220,28 +220,28 @@ test("miss_signals: pr-thread only with --with-pr", () => {
   assert.ok(pass.miss_signals.some((s: { kind: string; ref: string }) => s.kind === "pr-thread" && s.ref === "7"));
 });
 
-test("miss_signals: design-eval-fail for a betterskills pass followed by a failing summary", () => {
+test("miss_signals: design-eval-fail for a eval-dir pass followed by a failing summary", () => {
   const { out, argv, root } = fixture();
-  const evals = join(root, "handoffs", "evals", "E1");
+  const evals = join(root, "eval-dir", "evals", "E1");
   writeFileSync(join(evals, "review-1.md"), "VERDICT: PASS\n");
-  writeFileSync(join(root, "handoffs", "chain.status"), "15:49:00 E1-rv1 review 1 PASS\n");
+  writeFileSync(join(root, "eval-dir", "chain.status"), "15:49:00 E1-rv1 review 1 PASS\n");
   writeFileSync(join(evals, "summary.json"), j({ generatedAt: "2026-02-01T00:00:00Z", results: [{ name: "home", pass: false }, { name: "ok", pass: true }] }));
   main(withArg(argv, "--labels", join(root, "none.jsonl")), { git, gitLog: () => null });
-  const bs = readRows(out).find((r) => r.source === "betterskills-chain");
+  const bs = readRows(out).find((r) => r.source === "eval-dir-review");
   assert.equal(bs.verdict, "pass");
   assert.deepEqual(bs.miss_signals, [{ kind: "design-eval-fail", ts: "2026-02-01T00:00:00Z", ref: "E1", detail: "home" }]);
 });
 
-test("betterskills review without a named session still produces a record", () => {
+test("eval-dir review without a named session still produces a record", () => {
   const { out, argv, root } = fixture();
   rmSync(join(root, "sessions", "--proj--", "bs.jsonl"));
   main(argv, { git, gitLog: () => null });
-  const bs = readRows(out).find((r) => r.source === "betterskills-chain");
+  const bs = readRows(out).find((r) => r.source === "eval-dir-review");
   assert.equal(bs.session_id, null);
   assert.deepEqual(bs.miss_signals, []);
 });
 
-test("top-level review session matched by a betterskills review is recorded once", () => {
+test("top-level review session matched by an eval-dir review is recorded once", () => {
   const { out, argv, root } = fixture();
   writeFileSync(
     join(root, "sessions", "--proj--", "bs.jsonl"),
@@ -255,7 +255,7 @@ test("top-level review session matched by a betterskills review is recorded once
   main(argv, { git });
   const rows = readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.equal(rows.filter((r) => r.session_id === "bs1").length, 1);
-  assert.equal(rows.find((r) => r.session_id === "bs1").source, "betterskills-chain");
+  assert.equal(rows.find((r) => r.session_id === "bs1").source, "eval-dir-review");
 });
 
 test("unmatched top-level review session is recorded with the marker verdict", () => {
@@ -275,17 +275,52 @@ test("unmatched top-level review session is recorded with the marker verdict", (
   assert.equal(solo.verdict, "fail");
 });
 
-test("PI_REVIEWER_EVALS_HANDOFFS sets the default handoffs directory", () => {
+test("PI_EVAL_DIR sets the eval directory when --eval-dir is not passed", () => {
   const { out, argv, root } = fixture();
-  const withoutHandoffs = argv.filter((_, i) => argv[i] !== "--handoffs" && argv[i - 1] !== "--handoffs");
-  mkdirSync(join(root, "handoffs", "evals", "ZQ9"), { recursive: true });
-  writeFileSync(join(root, "handoffs", "evals", "ZQ9", "review-1.md"), "VERDICT: PASS\n");
-  process.env.PI_REVIEWER_EVALS_HANDOFFS = join(root, "handoffs");
+  const withoutEvalDir = argv.filter((_, i) => argv[i] !== "--eval-dir" && argv[i - 1] !== "--eval-dir");
+  mkdirSync(join(root, "eval-dir", "evals", "ZQ9"), { recursive: true });
+  writeFileSync(join(root, "eval-dir", "evals", "ZQ9", "review-1.md"), "VERDICT: PASS\n");
+  process.env.PI_EVAL_DIR = join(root, "eval-dir");
   try {
-    main(withoutHandoffs, { git });
+    main(withoutEvalDir, { git });
   } finally {
-    delete process.env.PI_REVIEWER_EVALS_HANDOFFS;
+    delete process.env.PI_EVAL_DIR;
   }
   const rows = readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.ok(rows.some((r) => r.task === "ZQ9 blind visual review"));
 });
+
+test("without --eval-dir or PI_EVAL_DIR no eval-dir records are read", () => {
+  const { out, argv } = fixture();
+  const noDir = argv.filter((_, i) => argv[i] !== "--eval-dir" && argv[i - 1] !== "--eval-dir");
+  delete process.env.PI_EVAL_DIR;
+  main(noDir, { git });
+  const rows = readFileSync(out, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  assert.ok(rows.every((r) => r.source !== "eval-dir-review" && r.source !== "eval-dir-design-eval"));
+});
+
+test("--eval-repo and PI_EVAL_REPO set the repo of eval-dir records with no session", () => {
+  for (const viaEnv of [false, true]) {
+    const { out, argv, root } = fixture();
+    mkdirSync(join(root, "eval-dir", "evals", "ZQ8"), { recursive: true });
+    writeFileSync(join(root, "eval-dir", "evals", "ZQ8", "review-1.md"), "VERDICT: PASS\n");
+    writeFileSync(join(root, "eval-dir", "evals", "ZQ8", "summary.json"), JSON.stringify({ generatedAt: "2026-12-16T00:00:00Z", results: [{ name: "a", pass: true }] }));
+    if (viaEnv) process.env.PI_EVAL_REPO = "acme/web";
+    try {
+      main(viaEnv ? argv : [...argv, "--eval-repo", "acme/web"], { git });
+    } finally {
+      delete process.env.PI_EVAL_REPO;
+    }
+    const rows = readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(rows.find((r) => r.task === "ZQ8 blind visual review").repo, "acme/web");
+    assert.equal(rows.find((r) => r.source === "eval-dir-design-eval").repo, "acme/web");
+  }
+});
+
+test("sessionFor matches <phase>-rv<N> exactly or behind any prefix", () => {
+  const named = new Map([["x-E1-rv1", "prefixed"], ["E2-rv1", "exact"], ["E10-rv1", "other"]]);
+  assert.equal(sessionFor(named, "E1", 1), "prefixed");
+  assert.equal(sessionFor(named, "E2", 1), "exact");
+  assert.equal(sessionFor(named, "E0", 1), null);
+});
+

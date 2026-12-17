@@ -156,19 +156,19 @@ test("design-eval-fail: failing targets after the pass", () => {
     generatedAt: at(T0, 1),
     results: [{ name: "my-home", pass: false }, { name: "card", pass: true }, { name: "nav", pass: false }],
   };
-  const pass = rec({ source: "betterskills-chain", task: "E1 blind visual review", files: [] });
+  const pass = rec({ source: "eval-dir-review", task: "E1 blind visual review", files: [] });
   assert.deepEqual(detectDesignEvalFail(pass, summary), [
     { kind: "design-eval-fail", ts: summary.generatedAt, ref: "E1", detail: "my-home, nav" },
   ]);
 });
 
 test("design-eval-fail: ignores earlier summaries, no failures, no summary, other sources", () => {
-  const pass = rec({ source: "betterskills-chain", task: "E1 blind visual review" });
+  const pass = rec({ source: "eval-dir-review", task: "E1 blind visual review" });
   assert.deepEqual(detectDesignEvalFail(pass, { generatedAt: at(T0, -1), results: [{ name: "a", pass: false }] }), []);
   assert.deepEqual(detectDesignEvalFail(pass, { generatedAt: at(T0, 1), results: [{ name: "a", pass: true }] }), []);
   assert.deepEqual(detectDesignEvalFail(pass, null), []);
   assert.deepEqual(detectDesignEvalFail(rec(), { generatedAt: at(T0, 1), results: [{ name: "a", pass: false }] }), []);
-  assert.deepEqual(detectDesignEvalFail(rec({ source: "betterskills-chain", task: "weird" }), { generatedAt: at(T0, 1), results: [{ name: "a", pass: false }] }), []);
+  assert.deepEqual(detectDesignEvalFail(rec({ source: "eval-dir-review", task: "weird" }), { generatedAt: at(T0, 1), results: [{ name: "a", pass: false }] }), []);
 });
 
 const env = (extra: Partial<Env> = {}): Env => ({
@@ -216,7 +216,7 @@ test("computeMissSignals: pr comments only when enabled, fetched once per repo f
 });
 
 test("computeMissSignals: design summary looked up by phase", () => {
-  const pass = rec({ source: "betterskills-chain", task: "E1 blind visual review", files: [] });
+  const pass = rec({ source: "eval-dir-review", task: "E1 blind visual review", files: [] });
   const asked: string[] = [];
   const result = computeMissSignals([pass], env({
     designSummary: (phase) => (asked.push(phase), { generatedAt: at(T0, 1), results: [{ name: "n", pass: false }] }),
@@ -242,7 +242,7 @@ test("later-review: basename must match a whole token", () => {
 });
 
 test("design-eval-fail: a summary generated exactly at the pass time is not a miss", () => {
-  const pass = rec({ source: "betterskills-chain", task: "E1 blind visual review" });
+  const pass = rec({ source: "eval-dir-review", task: "E1 blind visual review" });
   assert.deepEqual(detectDesignEvalFail(pass, { generatedAt: T0, results: [{ name: "a", pass: false }] }), []);
 });
 

@@ -1,3 +1,5 @@
+import { contentText } from "./message-text.ts";
+
 const MARKER_LINE = /^[ \t]*[*`_]*VERDICT:[ \t]*[*`_]*[ \t]*(PASS|FAIL)[ \t]*[*`_]*[ \t]*$/gim;
 
 const WORK_QUALIFIER = "code|ui|ux|design|pr|pull request|diff|patch|changes?|work";
@@ -37,16 +39,10 @@ export const hasReviewerRole = (prompt: string): boolean => openingSentences(pro
 export const isReview = (input: { prompt: string; output: string; agent?: string }): boolean =>
   input.agent === "reviewer" || reviewMarker(input.output) !== null || hasReviewerRole(input.prompt);
 
-type Item = { type?: string; text?: string };
 export type Message = { role: string; content?: unknown };
 
-const items = (content: unknown): Item[] => (Array.isArray(content) ? (content as Item[]) : []);
-
-export const textOf = (content: unknown): string =>
-  items(content)
-    .filter((i) => i.type === "text" && typeof i.text === "string")
-    .map((i) => i.text)
-    .join("");
+// Reply text for Anthropic, OpenAI and DeepSeek message shapes, reasoning left out (see message-text.ts).
+export const textOf = (content: unknown): string => contentText(content);
 
 export function lastAssistantText(messages: unknown): string {
   const last = [...messagesOf(messages)].reverse().find((m) => m.role === "assistant");

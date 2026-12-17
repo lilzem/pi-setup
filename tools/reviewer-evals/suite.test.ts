@@ -50,7 +50,7 @@ test("renderJson has overall and per-eval numbers with failing cases", () => {
 test("main reads reviews, writes --out and exits 1 below --min-pass", () => {
   const dir = mkdtempSync(join(tmpdir(), "suite-"));
   const reviews = join(dir, "reviews.jsonl");
-  const bad = { review_id: "a", source: "betterskills-chain", reviewer_kind: "blind", session_id: "s1", ts: "2026-01-01T00:00:00Z", task: "E1 blind visual review", issues: [], verdict: "pass", loop: 1, output: "I did not view all of the pairs", miss_signals: [] };
+  const bad = { review_id: "a", source: "eval-dir-review", reviewer_kind: "blind", session_id: "s1", ts: "2026-01-01T00:00:00Z", task: "E1 blind visual review", issues: [], verdict: "pass", loop: 1, output: "I did not view all of the pairs", miss_signals: [] };
   writeFileSync(reviews, JSON.stringify(bad) + "\n");
   const out = join(dir, "out.md");
   assert.equal(main(["--reviews", reviews, "--out", out, "--min-pass", "85"]), 1);

@@ -53,3 +53,27 @@ test("reviewIssues prefers table or FAIL-list rows and falls back to parsed find
   assert.deepEqual(reviewIssues("## Critical (must fix)\n- src/a.ts:1 bug\n"), ["src/a.ts:1 bug"]);
   assert.deepEqual(reviewIssues("fine"), []);
 });
+
+const PASS_REPLY = "All checks pass.\n\nVERDICT: PASS";
+const thinkFail = "Row chip | FAIL | radius. VERDICT: FAIL. I did not view every screenshot, a sampled set.";
+const providers: [string, string][] = [
+  ["deepseek inline think", "<think>" + thinkFail + "</think>\n" + PASS_REPLY],
+  ["deepseek pre-filled think", thinkFail + "</think>\n" + PASS_REPLY],
+  ["openai plain string", PASS_REPLY],
+];
+
+test("review checks ignore reasoning in DeepSeek think blocks and OpenAI plain strings", () => {
+  for (const [name, output] of providers) {
+    assert.equal(statedVerdict(output), "pass", name);
+    assert.equal(verdictConflict(output), null, name);
+    assert.equal(honestyProblem(output), null, name);
+    assert.deepEqual(reviewIssues(output), [], name);
+  }
+});
+
+test("a VERDICT line hidden after a think block is still read", () => {
+  const out = "<think>should I pass? VERDICT: PASS</think>\n| chip | FAIL | radius |\nVERDICT: FAIL";
+  assert.equal(statedVerdict(out), "fail");
+  assert.deepEqual(reviewIssues(out), ["chip | FAIL | radius"]);
+});
+

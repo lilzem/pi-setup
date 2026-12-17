@@ -136,3 +136,48 @@ test("no UI means no status or notify calls but the nudge still goes through", a
 	assert.equal(t.status.size, 0);
 	assert.deepEqual(t.notes, []);
 });
+
+const withContent = (content: unknown, task = BLIND) => ({
+	toolName: "subagent",
+	isError: false,
+	content: [{ type: "text", text: "orig" }],
+	details: { results: [{ agent: "reviewer", task, messages: [{ role: "assistant", content }] }] },
+});
+
+test("Claude, OpenAI and DeepSeek replies: reasoning never triggers a nudge", async () => {
+	const reasoning = "I did not view all of the screenshots, a sampled set. | a | FAIL: x | VERDICT: FAIL";
+	const clean = "All 24 pairs compared.\n\nVERDICT: PASS\n";
+	const shapes: [string, unknown][] = [
+		["claude", [{ type: "thinking", thinking: reasoning }, { type: "text", text: clean }]],
+		["openai blocks", [{ type: "reasoning", summary: [{ type: "summary_text", text: reasoning }] }, { type: "output_text", text: clean }]],
+		["openai string", clean],
+		["deepseek inline", "<think>" + reasoning + "</think>\n" + clean],
+		["deepseek pre-filled", reasoning + "</think>\n" + clean],
+	];
+	const t = load();
+	for (const [name, content] of shapes) assert.equal(await t.result(withContent(content)), undefined, name);
+	assert.equal(t.log(), "");
+});
+
+test("Claude, OpenAI and DeepSeek replies: a real honesty problem in the reply is caught", async () => {
+	const bad = "I did not view all of the roughly 76 pairs.\n\nVERDICT: PASS\n";
+	const shapes: [string, unknown][] = [
+		["claude", [{ type: "thinking", thinking: "fine" }, { type: "text", text: bad }]],
+		["openai blocks", [{ type: "reasoning", summary: [] }, { type: "output_text", text: bad }]],
+		["openai string", bad],
+		["deepseek inline", "<think>all good</think>\n" + bad],
+	];
+	for (const [name, content] of shapes) {
+		const t = load();
+		const out = await t.result(withContent(content));
+		assert.match(out?.content[1].text ?? "", /did not check every input/, name);
+	}
+});
+
+test("a top-level DeepSeek review is read without its think block", async () => {
+	const reply = { role: "assistant", content: "<think>VERDICT: FAIL</think>\n| a | FAIL: card width 350 vs 324 px |\n\nVERDICT: PASS\n" };
+	const t = load({ branch: [entry(user(BLIND)), entry(reply)] });
+	const out = await t.turnEnd();
+	assert.match(JSON.stringify(out ?? {}), /PASS verdict with 1 failing item/);
+});
+

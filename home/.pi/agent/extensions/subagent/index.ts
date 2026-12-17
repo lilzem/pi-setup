@@ -33,6 +33,7 @@ import { BUDGET_ENV, budgetEnvFor, withBudgetNote } from "./band.ts";
 import { breachOutput, canDelegate } from "./handoff.ts";
 import { appendRunRecord, runLogPath } from "./run-log.ts";
 import { readAgentSha, readGitHead, runAndLog, type RunLogMeta } from "./logged-run.ts";
+import { resolveAgentModel } from "./model-route.ts";
 
 const MAX_PARALLEL_TASKS = 8;
 const MAX_CONCURRENCY = 4;
@@ -302,8 +303,9 @@ async function runSingleAgent(
 	}
 
 	const args: string[] = ["--mode", "json", "-p", "--no-session"];
-	const inheritsDispatchConfig = !agent.model;
-	const model = agent.model ?? dispatchDefaults.model;
+	const agentModel = resolveAgentModel(agent.name, agent.model, dispatchDefaults.model);
+	const inheritsDispatchConfig = !agentModel;
+	const model = agentModel ?? dispatchDefaults.model;
 	if (model) args.push("--model", model);
 	if (inheritsDispatchConfig && dispatchDefaults.thinkingLevel) {
 		args.push("--thinking", dispatchDefaults.thinkingLevel);

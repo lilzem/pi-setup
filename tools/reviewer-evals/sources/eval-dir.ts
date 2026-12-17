@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parseChainStatus } from "../parse.ts";
 import type { DesignEvalResult, Verdict } from "../parse.ts";
 
-export type BetterskillsReview = {
+export type EvalDirReview = {
   phase: string;
   n: number;
   md: string;
@@ -16,12 +16,12 @@ const REVIEW_FILE = /^review-(\d+)\.md$/;
 const subdirs = (dir: string) =>
   readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
 
-export function readBetterskillsReviews(handoffs: string): BetterskillsReview[] {
-  const evals = join(handoffs, "evals");
+export function readEvalDirReviews(evalDir: string): EvalDirReview[] {
+  const evals = join(evalDir, "evals");
   if (!existsSync(evals)) return [];
-  const statusPath = join(handoffs, "chain.status");
+  const statusPath = join(evalDir, "chain.status");
   const status = parseChainStatus(existsSync(statusPath) ? readFileSync(statusPath, "utf8") : "");
-  const reviews: BetterskillsReview[] = [];
+  const reviews: EvalDirReview[] = [];
   for (const phase of subdirs(evals)) {
     for (const file of readdirSync(join(evals, phase)).sort()) {
       const match = REVIEW_FILE.exec(file);
@@ -42,8 +42,8 @@ export function readBetterskillsReviews(handoffs: string): BetterskillsReview[] 
 
 export type DesignEvalRun = { phase: string; generatedAt: string; command: string | null; results: DesignEvalResult[] };
 
-export function readDesignEvalRuns(handoffs: string): DesignEvalRun[] {
-  const evals = join(handoffs, "evals");
+export function readDesignEvalRuns(evalDir: string): DesignEvalRun[] {
+  const evals = join(evalDir, "evals");
   if (!existsSync(evals)) return [];
   const runs: DesignEvalRun[] = [];
   for (const phase of subdirs(evals)) {

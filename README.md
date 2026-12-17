@@ -111,7 +111,7 @@ flowchart TD
     PS["<b>pi sessions</b><br/>reviewer subagent results<br/>top-level BLIND reviews"]
     RL["<b>subagent</b><br/>JSONL run log"]
     PS ~~~ RL ~~~ BS
-    BS["<b>BetterSkills handoffs</b><br/>evals/&lt;phase&gt;/review-N.md<br/>evals/&lt;phase&gt;/summary.json"]
+    BS["<b>--eval-dir</b> (optional, any repo)<br/>evals/&lt;phase&gt;/review-N.md<br/>evals/&lt;phase&gt;/summary.json"]
   end
 
   subgraph DS["② Dataset"]
@@ -126,7 +126,7 @@ flowchart TD
   subgraph MEAS["③ Measure"]
     direction LR
     SU["<b>suite.ts</b> + suite-evals.ts<br/>G1 false-pass · G2 no-stuck-loop<br/>G3 reviewer-honesty<br/>pass rate vs bar: 85% → 90%"]
-    CA["<b>candidates.ts</b><br/>clusters issues → eval targets<br/>skips rules in targets.json<br/>+ registries/*.json"]
+    CA["<b>candidates.ts</b><br/>clusters issues → eval targets<br/>skips rules in targets.json<br/>+ --registry / PI_EVAL_REGISTRY"]
     SU ~~~ CA ~~~ AN
     AN["<b>analyze.ts</b><br/>report: TPR/TNR, categories,<br/>repeats, top 5 candidates"]
   end
@@ -227,6 +227,18 @@ Declared in `settings.json`; pi restores them on first launch.
 pi ignores this block in `settings.json`; check the effective value with `pi --list-models opus-5-5`.
 This is a trial that started Nov 17, 2026 and replaced the 500K cap. Compare cost per session in
 pi's usage stats after a week, then keep one of the two values.
+
+### Providers
+
+`settings.json` (`defaultProvider` anthropic, `defaultModel` claude-opus-5-5), `models.json` and the
+`model:` lines in `agents/*.md` are personal defaults, not requirements. The extensions and
+`tools/reviewer-evals` read pi's message format and also plain-string, OpenAI and DeepSeek shapes, so
+any provider pi supports works (`pi --provider openai --model gpt-5`, `--provider deepseek`).
+The `subagent` extension never pins a provider the lead is not using: an agent's bare model id of
+another family (a `claude-*` agent under an OpenAI or DeepSeek lead) falls back to the lead's model
+and thinking level. A `provider/id` model is kept as written. `PI_SUBAGENT_MODEL` sets the model of
+every agent and `PI_SUBAGENT_MODEL_<AGENT>` (e.g. `PI_SUBAGENT_MODEL_SCOUT`) one agent; both win
+over the frontmatter (`model-route.ts`).
 
 ### Subagents and budgets
 
@@ -357,25 +369,32 @@ can be trusted and which failure types to turn into deterministic checks. Node 2
 TypeScript directly; no dependencies. Data lives in `~/.pi/agent/evals/` and is never synced.
 
 ```bash
-node tools/reviewer-evals/extract.ts      # sessions + run log + BetterSkills chain -> reviews.jsonl
+node tools/reviewer-evals/extract.ts      # sessions + run log (+ --eval-dir chain) -> reviews.jsonl
 node tools/reviewer-evals/label.ts        # label one review at a time: broken / fine + note
 node tools/reviewer-evals/analyze.ts --categories tools/reviewer-evals/categories.proposed.json
 node tools/reviewer-evals/candidates.ts   # new eval targets from reviewer issues (--json, --registry p, --min-reviews n)
 node tools/reviewer-evals/suite.ts        # G1-G3 eval suite: passed / total / pass rate (--reviews p, --json, --out p, --min-pass n)
 ```
 
-- `extract.ts` reads pi sessions (`subagent` results with agent `reviewer`), the run log, and
-  BetterSkills `evals/<phase>/review-N.md`. It derives the verdict (fail on Critical/Blocker/Major
+- `extract.ts` reads pi sessions (`subagent` results with agent `reviewer`), the run log, and,
+  when `--eval-dir <path>` (or `PI_EVAL_DIR`) is set, a review chain's `evals/<phase>/review-N.md`
+  plus its optional `chain.status`. pi-setup knows no project: without `--eval-dir` that source is skipped. It derives the verdict (fail on Critical/Blocker/Major
   findings, a failed claim, or Task Fit Partial/Off-target) and records why in `verdict_rule`.
   It adds miss signals for passes: a later failing review on the same files, a fix commit within
   7 days, a ub-mode gate failure after the pass (`--with-pr` adds PR review comments via `gh`).
-  Reruns are idempotent and keep labels. BetterSkills review tables count a row as failing when a
+  Reruns are idempotent and keep labels. Eval-dir review tables count a row as failing when a
   cell starts with `FAIL`, or is `F` or starts with `F:` (the P/F shorthand); with no failing row, the items under a `FAIL list` /
   `Findings that cause FAIL` heading are the issues. Each `evals/<phase>/summary.json` (the last
   `eval:design` run of that phase) becomes a `design-eval` record; `-rN` reruns of one phase are
   rounds of one task. Top-level sessions whose prompt opens "You are a BLIND" are `blind`, with issues
-  from the reply's table rows, FAIL list or bold-labelled numbered findings. `--bs-repo` (default
-  `cfinity/betterskills-frontend`) is the repo for BetterSkills records with no matching session.
+  from the reply's table rows, FAIL list or bold-labelled numbered findings. `--eval-repo <owner/name>`
+  (or `PI_EVAL_REPO`, no default) is the repo for eval-dir records with no matching session.
+- Provider-agnostic: reply text is read the same way for Anthropic (`text` blocks; `thinking` dropped),
+  OpenAI (string content or `output_text` / `text` blocks; `reasoning` dropped) and DeepSeek (string content;
+  `<think>...</think>`, a pre-filled `...</think>` and `reasoning_content` dropped), in `message-text.ts`.
+  Reasoning never sets a verdict, issue or honesty finding. Each record has `reviewer_provider`: the trace's
+  provider, else the `provider/` prefix of the model, else the model family (`claude` anthropic, `gpt`/`o3`
+  openai, `deepseek` deepseek, `gemini` google), else null.
 - `label.ts` is the only writer of `labels.jsonl`; `extract.ts` is the only writer of
   `reviews.jsonl` and folds the labels in. Reviews with miss signals come first.
 - `analyze.ts` prints a Markdown report: verdict vs label matrix with TPR/TNR (Wilson 95%
@@ -413,20 +432,22 @@ node tools/reviewer-evals/suite.ts        # G1-G3 eval suite: passed / total / p
   `~/.pi/agent/evals/review-regulator.log` and shows as the footer status `review check: <kinds>`. It stays off in subagent children.
 - A target registry is JSON: `{ "schema": 1, "repo": "<owner/name>|*", "rules": [{ "id", "kind":
   "design-eval|lint|eval-script|ast-grep", "where", "covers": [regex], "shipped": "<ISO date>" }],
-  "noise": [{ "pattern", "reason" }] }`. `targets.json` is generic (`*`); `registries/*.json` apply
-  to one repo. Pass more with `--registry <path>` (repeatable).
+  "noise": [{ "pattern", "reason" }] }`. `targets.json` is generic (`*`) and the only registry in pi-setup.
+  A repo's own registry lives with that repo; pass it with `--registry <path>` (repeatable) or a
+  `:`-separated path list in `PI_EVAL_REGISTRY`.
 - Loop: extract -> candidates -> approve one -> build the check from its brief -> add a rule to the
   registry (covers + shipped date) -> the Rule effect table says `working`, `not working`, or
   `too early` (needs 5 reviews after shipping).
-- The pi `reviewer` is a claim checker (it gets the lead's brief); the BetterSkills reviewer is
-  blind. Every metric is split by `reviewer_kind`.
+- The pi `reviewer` is a claim checker (it gets the lead's brief); an eval-dir chain reviewer is
+  usually blind. Every metric is split by `reviewer_kind`.
 - A review is any run that `review-detect.ts` classifies as one: a `reviewer` subagent, any subagent
   or top-level session whose prompt opens with a reviewer role ("You are a BLIND visual reviewer."),
   or whose final reply ends with a `VERDICT: PASS|FAIL` line. The `review-marker` block in `AGENTS.md`
   tells every review to end with that line. A top-level review is the final turn of the session
   (last user prompt, final reply, cost of that turn); it is skipped when that turn already ran a
-  subagent review, or when a BetterSkills markdown review covers the same `bs-<phase>-rv<N>` session.
-  Top-level records have source `pi-session`. `PI_REVIEWER_EVALS_HANDOFFS` sets the handoffs folder.
+  subagent review, or when an eval-dir markdown review covers the same session (named `<phase>-rv<N>`,
+  with or without a `<prefix>-`). Top-level records have source `pi-session`; eval-dir records have
+  `eval-dir-review` and `eval-dir-design-eval`.
 - The `eval-targets` extension refreshes after a subagent call that is a review, and at
   `agent_settled` of a top-level session that is a review (not in subagent children). In TUI the refresh
   runs in the background; with no UI (`pi -p`) pi waits for it and prints the new-target count to stderr.

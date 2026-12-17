@@ -55,11 +55,11 @@ test("similarity option controls clustering", () => {
   assert.equal(findCandidates(records, empty, { minReviews: 2, similarity: 0.9 }).candidates.length, 0);
 });
 
-test("betterskills rows cluster by first cell", () => {
+test("eval-dir rows cluster by first cell", () => {
   const records = [
-    rec(["chip | FAIL | radius differs from the design"], { source: "betterskills-chain" }),
-    rec(["chip | FAIL | colour is lighter than expected here"], { source: "betterskills-chain" }),
-    rec(["chip | FAIL | wholly different words appear again"], { source: "betterskills-chain" }),
+    rec(["chip | FAIL | radius differs from the design"], { source: "eval-dir-review" }),
+    rec(["chip | FAIL | colour is lighter than expected here"], { source: "eval-dir-review" }),
+    rec(["chip | FAIL | wholly different words appear again"], { source: "eval-dir-review" }),
   ];
   const { candidates } = findCandidates(records, empty, {});
   assert.equal(candidates.length, 1);
@@ -141,8 +141,8 @@ test("classify design-eval from measurements", () => {
   assert.match(result.evidence, /3\/3/);
 });
 
-test("classify design-eval from betterskills-chain", () => {
-  assert.equal(classify(members(["chip | FAIL | wrong", "chip | FAIL | wrong again"], "betterskills-chain")).checkType, "design-eval");
+test("classify design-eval from eval-dir-review", () => {
+  assert.equal(classify(members(["chip | FAIL | wrong", "chip | FAIL | wrong again"], "eval-dir-review")).checkType, "design-eval");
 });
 
 test("classify eval-script before lint", () => {
@@ -213,19 +213,19 @@ test("render prints rule effect percentages and the candidate table", () => {
 test("registryFor uses the matching registry path or a default", () => {
   const own = noRegistry({ repo: "org/a", path: "x/own.json" });
   assert.equal(registryFor("org/a", [own]), "x/own.json");
-  assert.equal(registryFor("org/a", [{ ...own, repo: "org/b" }]), "tools/reviewer-evals/registries/a.json");
-  assert.equal(registryFor("org/a", []), "tools/reviewer-evals/registries/a.json");
+  assert.equal(registryFor("org/a", [{ ...own, repo: "org/b" }]), "a registry file for org/a (pass it with --registry or PI_EVAL_REGISTRY)");
+  assert.equal(registryFor("org/a", []), "a registry file for org/a (pass it with --registry or PI_EVAL_REGISTRY)");
 });
 
 test("areaKey handles property without reference and case", () => {
   assert.equal(areaKey("The Font-Size is too small", "pi-subagent"), "font-size");
   assert.equal(areaKey("nothing here", "pi-subagent"), null);
-  assert.equal(areaKey(" | FAIL", "betterskills-chain"), null);
+  assert.equal(areaKey(" | FAIL", "eval-dir-review"), null);
 });
 
 test("evidence reports the rounded share", () => {
   const texts = ["font-size 12px", "font-size 13px", "naming unclear"];
-  assert.equal(classify(members(texts)).evidence, "measurement or betterskills-chain: 2/3 (67%)");
+  assert.equal(classify(members(texts)).evidence, "measurement or eval-dir-review: 2/3 (67%)");
 });
 
 test("similarity equal to the threshold clusters", () => {
@@ -247,8 +247,8 @@ test("score rounds to one decimal", () => {
   assert.equal(findCandidates(records, empty, {}).candidates[0].score, 3.4);
 });
 
-test("betterskills checklist rows with similar text but different rows stay in separate candidates", () => {
-  const r = (_id: string, issues: string[]) => rec(issues, { source: "betterskills-design-eval", reviewer_kind: "design-eval" } as Partial<Rec>);
+test("eval-dir checklist rows with similar text but different rows stay in separate candidates", () => {
+  const r = (_id: string, issues: string[]) => rec(issues, { source: "eval-dir-design-eval", reviewer_kind: "design-eval" } as Partial<Rec>);
   const found = findCandidates(
     [r("a", ["nav | FAIL | my-home @1440 light: size differs by 26%"]), r("b", ["type sizes | FAIL | my-home @1440 light: size differs by 40%"]), r("c", ["nav | FAIL | home @390 dark: size differs by 20%"]), r("d", ["type sizes | FAIL | home @390 dark: size differs by 30%"])],
     [],

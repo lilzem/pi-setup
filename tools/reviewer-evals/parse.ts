@@ -221,7 +221,7 @@ export function blindIssues(md: string): string[] {
     .map((m) => `${m[1].trim()} | FAIL | ${m[2]}`);
 }
 
-export function parseBetterskillsReview(
+export function parseEvalDirReview(
   md: string,
   statusVerdict: Verdict | null,
 ): { verdict: Verdict; verdictRule: string[]; issues: string[] } {

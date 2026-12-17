@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
-import { blindIssues, firstLine, parseBetterskillsReview, parseDesignEvalSummary, parseReviewOutput, repoFromRemote } from "./parse.ts";
+import { blindIssues, firstLine, parseEvalDirReview, parseDesignEvalSummary, parseReviewOutput, repoFromRemote } from "./parse.ts";
+import { providerOf, stripReasoning } from "./message-text.ts";
 import type { DesignEvalResult, ReviewParse, Verdict } from "./parse.ts";
 import { isBlindPrompt } from "./review-checks.ts";
 import { inlineVerdict, reviewMarker } from "./review-detect.ts";
@@ -17,13 +18,14 @@ export type GitPort = {
 
 export type ReviewRecord = {
   review_id: string;
-  source: "pi-subagent" | "pi-session" | "betterskills-chain" | "betterskills-design-eval";
+  source: "pi-subagent" | "pi-session" | "eval-dir-review" | "eval-dir-design-eval";
   reviewer_kind: "claim-check" | "blind" | "design-eval";
   session_id: string | null;
   ts: string;
   repo: string | null;
   task: string;
   reviewer_model: string | null;
+  reviewer_provider: string | null;
   reviewer_prompt_version: string | null;
   reviewer_prompt_commit: string | null;
   verdict: Verdict;
@@ -57,9 +59,9 @@ const contentVersion = (content: string | Buffer) => `sha:${sha256(content).slic
 export const piReviewId = (sessionId: string, toolCallId: string, index: number) =>
   sha256(`${sessionId}|${toolCallId}|${index}`).slice(0, 16);
 
-export const bsReviewId = (phase: string, n: number) => sha256(`bs|${phase}|${n}`).slice(0, 16);
+export const evalDirReviewId = (phase: string, n: number) => sha256(`bs|${phase}|${n}`).slice(0, 16);
 
-export const bsDesignEvalId = (phase: string) => sha256(`bs-design-eval|${phase}`).slice(0, 16);
+export const evalDirDesignEvalId = (phase: string) => sha256(`bs-design-eval|${phase}`).slice(0, 16);
 
 export { isBlindPrompt };
 
@@ -136,7 +138,8 @@ function withMarker(parsed: ReviewParse, output: string, blind: boolean): Review
 }
 
 export function buildPiRecord(raw: PiReview, log: RunLogEntry | null, ctx: Context): ReviewRecord {
-  const review = withRunLog(raw, log);
+  const logged = withRunLog(raw, log);
+  const review = { ...logged, output: stripReasoning(logged.output) };
   const blind = isBlindPrompt(review.task);
   const marked = withMarker(parseReviewOutput(review.output), review.output, blind);
   const parsed = blind && marked.issues.length === 0 ? { ...marked, issues: blindIssues(review.output) } : marked;
@@ -151,6 +154,7 @@ export function buildPiRecord(raw: PiReview, log: RunLogEntry | null, ctx: Conte
     repo: ctx.repoOf(review.cwd),
     task: firstLine(review.task),
     reviewer_model: review.model,
+    reviewer_provider: providerOf(review.model, log?.model ? null : review.provider),
     reviewer_prompt_version: prompt?.version ?? null,
     reviewer_prompt_commit: prompt?.commit ?? null,
     verdict: parsed.verdict,
@@ -171,19 +175,19 @@ export function buildPiRecord(raw: PiReview, log: RunLogEntry | null, ctx: Conte
   };
 }
 
-export type BetterskillsInput = {
+export type EvalDirInput = {
   phase: string;
   n: number;
   md: string;
   statusVerdict: Verdict | null;
   fallbackTs: string;
-  session: BetterskillsSession | null;
+  session: EvalDirSession | null;
   defaultRepo?: string | null;
 };
 
-type BetterskillsSession = Pick<SessionScan, "id" | "cwd" | "startedAt" | "firstUserText" | "firstModel" | "totalCostUsd">;
+type EvalDirSession = Pick<SessionScan, "id" | "cwd" | "startedAt" | "firstUserText" | "firstModel" | "totalCostUsd"> & { firstProvider?: string | null };
 
-const NO_SESSION: BetterskillsSession = {
+const NO_SESSION: EvalDirSession = {
   id: "", cwd: "", startedAt: null, firstUserText: null, firstModel: null, totalCostUsd: null,
 };
 
@@ -193,19 +197,20 @@ function normalisedPromptVersion(prompt: string | null, phase: string, n: number
   return `rv:${sha256(normalised).slice(0, 8)}`;
 }
 
-export function buildBetterskillsRecord(input: BetterskillsInput, ctx: Context): ReviewRecord {
+export function buildEvalDirRecord(input: EvalDirInput, ctx: Context): ReviewRecord {
   const { phase, n } = input;
   const session = input.session ?? NO_SESSION;
-  const parsed = parseBetterskillsReview(input.md, input.statusVerdict);
+  const parsed = parseEvalDirReview(stripReasoning(input.md), input.statusVerdict);
   return {
-    review_id: bsReviewId(phase, n),
-    source: "betterskills-chain",
+    review_id: evalDirReviewId(phase, n),
+    source: "eval-dir-review",
     reviewer_kind: "blind",
     session_id: session.id || null,
     ts: session.startedAt ?? input.fallbackTs,
     repo: ctx.repoOf(session.cwd) ?? input.defaultRepo ?? null,
     task: `${phase} blind visual review`,
     reviewer_model: session.firstModel,
+    reviewer_provider: providerOf(session.firstModel, session.firstProvider),
     reviewer_prompt_version: normalisedPromptVersion(session.firstUserText, phase, n),
     reviewer_prompt_commit: null,
     verdict: parsed.verdict,
@@ -240,14 +245,15 @@ export function buildDesignEvalRecord(input: DesignEvalInput): ReviewRecord {
   const parsed = parseDesignEvalSummary(input.results);
   const round = ROUND_SUFFIX.exec(input.phase);
   return {
-    review_id: bsDesignEvalId(input.phase),
-    source: "betterskills-design-eval",
+    review_id: evalDirDesignEvalId(input.phase),
+    source: "eval-dir-design-eval",
     reviewer_kind: "design-eval",
     session_id: null,
     ts: input.generatedAt,
     repo: input.defaultRepo ?? null,
     task: `${input.phase} design eval`,
     reviewer_model: null,
+    reviewer_provider: null,
     reviewer_prompt_version: null,
     reviewer_prompt_commit: null,
     verdict: parsed.verdict,
