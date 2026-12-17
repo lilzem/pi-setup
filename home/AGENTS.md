@@ -4,6 +4,14 @@
 Do not write comments in code unless explicitly asked to. Write self-explanatory code instead.
 <!-- END:no-comments-rule -->
 
+<!-- BEGIN:no-effects-rule -->
+# useEffect and subscribe
+
+Do not add React useEffect. In existing ported Bucksly/Codefinity code use useSubscriptionEffectV2 / @cfinity/react-compose patterns instead, or ask the user before adding useEffect.
+
+Do not call .subscribe() inside a class. Use the @cfinity/react-compose / useSubscriptionEffectV2 patterns instead, or ask the user before adding it.
+<!-- END:no-effects-rule -->
+
 <!-- BEGIN:ste-style -->
 # Response style: Simplified Technical English (ASD-STE100)
 

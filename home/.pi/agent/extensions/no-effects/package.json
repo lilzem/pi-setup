@@ -1,0 +1,11 @@
+{
+  "name": "pi-ext-no-effects",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Blocks new React useEffect calls and .subscribe() calls inside classes in JS/TS writes and edits",
+  "main": "index.ts",
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.ts"
+  }
+}
