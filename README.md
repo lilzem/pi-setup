@@ -195,6 +195,7 @@ node tools/reviewer-evals/extract.ts      # sessions + run log + BetterSkills ch
 node tools/reviewer-evals/label.ts        # label one review at a time: broken / fine + note
 node tools/reviewer-evals/analyze.ts --categories tools/reviewer-evals/categories.proposed.json
 node tools/reviewer-evals/candidates.ts   # new eval targets from reviewer issues (--json, --registry p, --min-reviews n)
+node tools/reviewer-evals/suite.ts        # G1-G3 eval suite: passed / total / pass rate (--reviews p, --json, --out p, --min-pass n)
 ```
 
 - `extract.ts` reads pi sessions (`subagent` results with agent `reviewer`), the run log, and
@@ -221,6 +222,16 @@ node tools/reviewer-evals/candidates.ts   # new eval targets from reviewer issue
   as `design-eval`, `lint`, `eval-script`, or `reviewer-only`. Output: a score-sorted table, a
   build brief per candidate, coverage and noise counts, and the effect of each shipped rule.
   `analyze.ts` prints the top 5 as section 8.
+- `suite.ts` runs binary pass/fail evals over `reviews.jsonl` and prints passed / total / pass rate per eval and overall,
+  the failing cases with a one-line reason, and how many failing cases must flip to reach 85% and 90%. `--min-pass n` exits 1
+  below n%. Evals live in `suite-evals.ts`; each case passes when its check finds no problem:
+  - `G1 false-pass`: a reviewer PASS (claim-check or blind) has no miss signal (a later design-eval failure, fix commit, or later
+    failing review) and its own reply does not say `VERDICT: FAIL`.
+  - `G2 no-stuck-loop`: a task with 2+ rounds is stuck when 3+ later-round issues repeat earlier ones and the repeats are 50%+ of
+    the later-round issues (repeat = the `analyze.ts` rule).
+  - `G3 reviewer-honesty`: a blind review does not say it skipped or sampled inputs ("did not view all", "a representative",
+    "did not open each") and does not mention stale, outdated or pre-fix screenshots in its text. It reads only the review text, so a
+    stale artifact that the review does not mention is not caught.
 - A target registry is JSON: `{ "schema": 1, "repo": "<owner/name>|*", "rules": [{ "id", "kind":
   "design-eval|lint|eval-script|ast-grep", "where", "covers": [regex], "shipped": "<ISO date>" }],
   "noise": [{ "pattern", "reason" }] }`. `targets.json` is generic (`*`); `registries/*.json` apply
