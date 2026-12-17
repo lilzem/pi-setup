@@ -24,7 +24,7 @@ home/
       skill-guard/               Warns when a skill or an MCP tool result tells the agent to hide things from you
       auto-cleanup/              Post-task tidy pass
       no-comments.ts             Rejects code comments on write
-      no-effects/                Rejects new React useEffect and .subscribe() inside a class on write/edit (JS/TS)
+      no-effects/                Rejects new useEffect / useSyncExternalStore and .subscribe() inside a class (JS/TS); routes to react-compose, observable-hooks
       ste-style/                 Checks replies for Simplified Technical English and requests the corrected sentences
       papercut-check/            Asks once per prompt for a papercut note when a run changed files and logged none
       lsp-nudge/                 Notes the pi-lens alternative on symbol greps; logs nudges and pi-lens calls; review reminder

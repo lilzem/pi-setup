@@ -7,9 +7,18 @@ Do not write comments in code unless explicitly asked to. Write self-explanatory
 <!-- BEGIN:no-effects-rule -->
 # useEffect and subscribe
 
-Do not add React useEffect. In existing ported Bucksly/Codefinity code use useSubscriptionEffectV2 / @cfinity/react-compose patterns instead, or ask the user before adding useEffect.
+Do not add React useEffect or useSyncExternalStore. Do not use useSyncExternalStore or any other hook, such as useLayoutEffect, useInsertionEffect, useMemo or useState initializers, as a workaround for a mount or side effect.
 
-Do not call .subscribe() inside a class. Use the @cfinity/react-compose / useSubscriptionEffectV2 patterns instead, or ask the user before adding it.
+Do not call .subscribe() inside a class. Expose an Observable from the class and subscribe through @cfinity/react-compose or observable-hooks.
+
+Use the tools the repo already has. First look at how nearby code in the repo does the same thing.
+- @cfinity/react-compose: a compose() chain with .withNewEachTime(Service) or .withInstance(Service), .usingObsFromF / .usingPropAsObs / .usingProp, .obsAsProp and .asMember, and .onUnmount('method') for cleanup.
+- observable-hooks: useObservable, useObservableState, useSubscription, useLayoutSubscription.
+- Repo helpers built on observable-hooks, where they exist: useSubscriptionEffectV2 (side effect with teardown on dependency change) and useSubscriptionOnce (once on mount).
+- RxJS pipelines in controllers and services.
+- Plain event handlers for side effects that the user triggers.
+
+If none of these fits, ask the user before you continue.
 <!-- END:no-effects-rule -->
 
 <!-- BEGIN:ste-style -->

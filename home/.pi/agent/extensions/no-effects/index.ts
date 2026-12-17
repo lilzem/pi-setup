@@ -3,18 +3,30 @@ import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const USE_EFFECT_RULE =
-	"Do not add React useEffect. In existing ported Bucksly/Codefinity code use useSubscriptionEffectV2 / @cfinity/react-compose patterns instead, or ask the user before adding useEffect.";
+	"Do not add React useEffect or useSyncExternalStore. Do not use useSyncExternalStore or any other hook, such as useLayoutEffect, useInsertionEffect, useMemo or useState initializers, as a workaround for a mount or side effect.";
 
 const SUBSCRIBE_RULE =
-	"Do not call .subscribe() inside a class. Use the @cfinity/react-compose / useSubscriptionEffectV2 patterns instead, or ask the user before adding it.";
+	"Do not call .subscribe() inside a class. Expose an Observable from the class and subscribe through @cfinity/react-compose or observable-hooks.";
+
+const ROUTING =
+	"Use the tools the repo already has. First look at how nearby code in the repo does the same thing. " +
+	"@cfinity/react-compose: a compose() chain with .withNewEachTime(Service) or .withInstance(Service), .usingObsFromF / .usingPropAsObs / .usingProp, .obsAsProp and .asMember, and .onUnmount('method') for cleanup. " +
+	"observable-hooks: useObservable, useObservableState, useSubscription, useLayoutSubscription. " +
+	"Repo helpers built on observable-hooks, where they exist: useSubscriptionEffectV2 (side effect with teardown on dependency change) and useSubscriptionOnce (once on mount). " +
+	"RxJS pipelines in controllers and services. Plain event handlers for side effects that the user triggers. " +
+	"If none of these fits, ask the user before you continue.";
 
 const scriptExtensions = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"]);
 
-const useEffectPatterns = [
-	/(?<![\w$])useEffect\s*(?:<[^()]*?>)?\s*\(/g,
-	/(?<![\w$])React\s*\.\s*useEffect(?![\w$])/g,
-	/(?<![\w$])import\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{[^}]*(?<![\w$])useEffect(?![\w$])[^}]*\}/g,
+const blockedHooks = ["useEffect", "useSyncExternalStore"];
+
+const hookPatterns = (hook: string) => [
+	new RegExp(String.raw`(?<![\w$.])${hook}\s*(?:<[^()]*?>)?\s*\(`, "g"),
+	new RegExp(String.raw`(?<![\w$])React\s*\.\s*${hook}(?![\w$])`, "g"),
+	new RegExp(String.raw`(?<![\w$])import\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{[^}]*(?<![\w$])${hook}(?![\w$])[^}]*\}`, "g"),
 ];
+
+const patternsByHook = new Map(blockedHooks.map((hook) => [hook, hookPatterns(hook)]));
 
 const subscribePattern = /\.\s*subscribe\s*\(/g;
 const classPattern = /(?<![\w$.])class(?![\w$])/g;
@@ -55,9 +67,9 @@ export function stripCode(text: string): string {
 	return out;
 }
 
-export function countUseEffect(stripped: string): number {
+export function countHook(stripped: string, hook: string): number {
 	let total = 0;
-	for (const pattern of useEffectPatterns) total += stripped.match(pattern)?.length ?? 0;
+	for (const pattern of patternsByHook.get(hook) ?? []) total += stripped.match(pattern)?.length ?? 0;
 	return total;
 }
 
@@ -130,7 +142,7 @@ export function editAddsSubscribeInClass(edit: Edit, original: string | undefine
 export default function noEffectsExtension(pi: ExtensionAPI) {
 	pi.on("before_agent_start", async (event) => {
 		return {
-			systemPrompt: `${event.systemPrompt}\n\n## useEffect and subscribe\n\n${USE_EFFECT_RULE}\n\n${SUBSCRIBE_RULE}`,
+			systemPrompt: `${event.systemPrompt}\n\n## useEffect and subscribe\n\n${USE_EFFECT_RULE}\n\n${SUBSCRIBE_RULE}\n\n${ROUTING}`,
 		};
 	});
 
@@ -141,18 +153,20 @@ export default function noEffectsExtension(pi: ExtensionAPI) {
 		if (!filePath) return undefined;
 		if (!scriptExtensions.has(path.extname(filePath).toLowerCase())) return undefined;
 
-		let addsUseEffect = false;
+		const addedHooks = new Set<string>();
 		let addsSubscribe = false;
 
 		if (event.toolName === "write") {
 			const stripped = stripCode((event.input.content as string | undefined) ?? "");
-			addsUseEffect = countUseEffect(stripped) > 0;
+			for (const hook of blockedHooks) if (countHook(stripped, hook) > 0) addedHooks.add(hook);
 			addsSubscribe = subscribeInClass(stripped);
 		} else {
 			let original: string | undefined | null = null;
 			for (const edit of collectEdits(event.input as Record<string, unknown>)) {
-				if (countUseEffect(stripCode(edit.newText ?? "")) > countUseEffect(stripCode(edit.oldText ?? ""))) {
-					addsUseEffect = true;
+				const newStripped = stripCode(edit.newText ?? "");
+				const oldStripped = stripCode(edit.oldText ?? "");
+				for (const hook of blockedHooks) {
+					if (countHook(newStripped, hook) > countHook(oldStripped, hook)) addedHooks.add(hook);
 				}
 				if (!addsSubscribe && /subscribe/.test(edit.newText ?? "")) {
 					if (original === null) original = readFile(filePath, ctx.cwd);
@@ -161,10 +175,11 @@ export default function noEffectsExtension(pi: ExtensionAPI) {
 			}
 		}
 
-		if (!addsUseEffect && !addsSubscribe) return undefined;
+		const addsHook = addedHooks.size > 0;
+		if (!addsHook && !addsSubscribe) return undefined;
 
-		const found = [addsUseEffect ? "useEffect" : "", addsSubscribe ? ".subscribe() inside a class" : ""].filter(Boolean).join(" and ");
-		const rules = [addsUseEffect ? USE_EFFECT_RULE : "", addsSubscribe ? SUBSCRIBE_RULE : ""].filter(Boolean).join(" ");
+		const found = [[...addedHooks].join(" and "), addsSubscribe ? ".subscribe() inside a class" : ""].filter(Boolean).join(" and ");
+		const rules = [addsHook ? USE_EFFECT_RULE : "", addsSubscribe ? SUBSCRIBE_RULE : "", ROUTING].filter(Boolean).join(" ");
 		if (ctx.hasUI) {
 			ctx.ui.notify(`Blocked ${found} in ${path.basename(filePath)}`, "warning");
 		}

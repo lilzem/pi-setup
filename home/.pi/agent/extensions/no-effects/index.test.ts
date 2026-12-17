@@ -7,6 +7,12 @@ import noEffectsExtension from "./index.ts";
 
 type Handler = (event: any, ctx: any) => Promise<any>;
 
+function assertRouting(text: string) {
+	for (const name of ["@cfinity/react-compose", ".onUnmount(", "observable-hooks", "useObservable", "useSubscription", "useSubscriptionEffectV2", "RxJS pipelines", "event handlers", "nearby code", "ask the user"]) {
+		assert.ok(text.includes(name), name);
+	}
+}
+
 function load(cwd = process.cwd()) {
 	const handlers = new Map<string, Handler>();
 	const notes: string[] = [];
@@ -27,6 +33,8 @@ test("adds the rules to the system prompt", async () => {
 	assert.match(result.systemPrompt, /## useEffect and subscribe/);
 	assert.match(result.systemPrompt, /useSubscriptionEffectV2/);
 	assert.match(result.systemPrompt, /inside a class/);
+	assert.match(result.systemPrompt, /useSyncExternalStore or any other hook/);
+	assertRouting(result.systemPrompt);
 });
 
 test("blocks a plain useEffect call", async () => {
@@ -35,7 +43,7 @@ test("blocks a plain useEffect call", async () => {
 	assert.equal(result.block, true);
 	assert.match(result.reason, /Do not add React useEffect/);
 	assert.match(result.reason, /@cfinity\/react-compose/);
-	assert.match(result.reason, /ask the user/);
+	assertRouting(result.reason);
 	assert.deepEqual(ext.notes, ["Blocked useEffect in a.tsx"]);
 });
 
@@ -78,7 +86,7 @@ test("blocks .subscribe inside a class body on write", async () => {
 	const result = await ext.write("store.ts", "export class Store {\n  init() {\n    this.source$.subscribe((v) => this.set(v));\n  }\n}\n");
 	assert.equal(result.block, true);
 	assert.match(result.reason, /Do not call \.subscribe\(\) inside a class/);
-	assert.match(result.reason, /useSubscriptionEffectV2/);
+	assertRouting(result.reason);
 	assert.deepEqual(ext.notes, ["Blocked .subscribe() inside a class in store.ts"]);
 });
 
@@ -111,4 +119,24 @@ test("edit without locatable context blocks only when the file has a class", asy
 	const ext = load(dir);
 	assert.equal((await ext.edit("withClass.ts", [{ oldText: "missing", newText: "s$.subscribe(f);" }]))?.block, true);
 	assert.equal(await ext.edit("plain.ts", [{ oldText: "missing", newText: "s$.subscribe(f);" }]), undefined);
+});
+
+test("blocks useSyncExternalStore as a mount-effect workaround", async () => {
+	const ext = load();
+	const result = await ext.write("a.tsx", "useSyncExternalStore(subscribe, () => null);\n");
+	assert.equal(result.block, true);
+	assert.match(result.reason, /useSyncExternalStore or any other hook, such as useLayoutEffect, useInsertionEffect, useMemo or useState initializers, as a workaround/);
+	assertRouting(result.reason);
+	assert.deepEqual(ext.notes, ["Blocked useSyncExternalStore in a.tsx"]);
+	assert.equal((await ext.write("a.ts", "React.useSyncExternalStore(s, g);"))?.block, true);
+	assert.equal((await ext.write("a.ts", 'import { useSyncExternalStore } from "react";'))?.block, true);
+	assert.equal((await ext.edit("a.tsx", [{ oldText: "const a = 1;", newText: "const a = useSyncExternalStore(s, g);" }]))?.block, true);
+});
+
+test("allows useSyncExternalStore in strings and edits that keep an existing one", async () => {
+	const ext = load();
+	assert.equal(await ext.write("a.ts", 'const s = "useSyncExternalStore(sub, get)";'), undefined);
+	const kept = await ext.edit("a.tsx", [{ oldText: "useSyncExternalStore(s, g)", newText: "useSyncExternalStore(s, g, g)" }]);
+	assert.equal(kept, undefined);
+	assert.equal(await ext.write("a.tsx", "useLayoutEffect(() => {}, []);"), undefined);
 });
