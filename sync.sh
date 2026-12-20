@@ -11,6 +11,7 @@ MANIFEST=(
   ".pi/agent/agents"
   ".pi/agent/extensions"
   ".pi/agent/prompts"
+  ".pi/agent/skills"
 )
 
 say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
