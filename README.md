@@ -196,7 +196,7 @@ home/
       eval-targets/              After any review (subagent or top-level session), refreshes reviewer-eval data, announces new eval targets (/eval-targets) and shows eval suite pass rates below the bar (/eval-suite)
       review-regulator/          Live review checks: warns on a review that skipped inputs or contradicts its own verdict, and brakes repeat-complaint loops
       interrupt.ts               Interrupt handling
-    skills/                      Skills loaded by pi: blast-radius (prove what a change could break elsewhere), benchmark-checklist (vet a measured number), from pstack (MIT)
+    skills/                      Skills loaded by pi: blast-radius (prove what a change could break elsewhere), benchmark-checklist (vet a measured number), in-your-own-words (restate the user's goal), from pstack (MIT)
     prompts/                     Prompt templates: scout-and-plan, implement (starts in a new git worktree), implement-and-review, lsp-nudge-report (one-week lsp-nudge review), digest (briefs the recommended digest items and their benefit, applies the ones you pick, then presents each applied tool: what it is, its benefit, how to use it; "missed digests" runs every digest since the last digest commit as one batch)
 install.sh                       Deploy this repo into $HOME
 sync.sh                          Pull live $HOME config back into this repo, check README coverage, lint installed skills
