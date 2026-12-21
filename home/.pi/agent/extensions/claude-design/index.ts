@@ -3,7 +3,55 @@ import { dirname, join } from "node:path";
 import { StringEnum, Type } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { listArtboards, resolveArtboard, slugify } from "./artboards.ts";
-import { closeBrowser, getBrowser, loadArtboard, locateTarget, resolveViewport, withPage } from "./browser.ts";
+import {
+	claudeStorageStatePath,
+	closeBrowser,
+	getBrowser,
+	loadArtboard,
+	loadLiveArtboard,
+	locateTarget,
+	resolveViewport,
+	withPage,
+	type LoadInfo,
+} from "./browser.ts";
+import type { ResolvedArtboard } from "./artboards.ts";
+import { cacheDir } from "./artboards.ts";
+import { copyFileSync, existsSync, readdirSync, statSync } from "node:fs";
+
+async function openDesign(
+	cwd: string,
+	resolved: ResolvedArtboard,
+	viewport: ReturnType<typeof resolveViewport>,
+	theme: "light" | "dark",
+	hideChrome: boolean,
+	selector: string | undefined,
+	fn: (frame: any, page: any, info: LoadInfo) => Promise<any>
+): Promise<any> {
+	if (resolved.kind === "live") {
+		return withPage(
+			{ cwd, viewport, theme, mode: "live", storageStatePath: claudeStorageStatePath() },
+			async (page) => {
+				const { frame, info } = await loadLiveArtboard(page, resolved, theme, hideChrome, selector);
+				return fn(frame, page, info);
+			}
+		);
+	}
+	return withPage({ cwd, viewport, theme }, async (page) => {
+		const frame = await loadArtboard(page, resolved, theme, hideChrome, selector);
+		return fn(frame, page, { loadedFrom: "local-file", url: resolved.source, notes: [] });
+	});
+}
+
+function sourceLine(info: LoadInfo): string {
+	return (
+		"Source: " +
+		(info.loadedFrom === "live-claude-artifact" ? "LIVE claude.ai artifact" : "local HTML file") +
+		" — " +
+		info.url +
+		(info.pageSelected ? " | page: " + info.pageSelected : "") +
+		(info.notes.length ? " | " + info.notes.join("; ") : "")
+	);
+}
 import { extractElementContext } from "./extract.ts";
 import { diffContexts, stitchSideBySide } from "./stitch.ts";
 
@@ -38,7 +86,7 @@ export default function claudeDesignExtension(pi: ExtensionAPI): void {
 			query: Type.Optional(Type.String({ description: "Optional case-insensitive filter on artboard id, filename, or title." })),
 		}),
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			const { dir, artboards } = listArtboards(ctx.cwd, params.dir, params.query);
+			const { dir, overlays, artboards } = listArtboards(ctx.cwd, params.dir, params.query);
 			if (!dir) {
 				return {
 					content: [
@@ -52,12 +100,14 @@ export default function claudeDesignExtension(pi: ExtensionAPI): void {
 			}
 			const lines = [
 				`Design directory: ${dir}`,
+				overlays.length ? `Overlays (newest copy per file wins): ${overlays.join(", ")}` : "",
+				`Live Claude Design artifact: use artboard "live", "live:P03" or the https://claude.ai/artifact/... URL (never silently replaced by local HTML). Claude session: ${claudeStorageStatePath() ?? "none saved"}`,
 				`Artboards (${artboards.length}):`,
 				...artboards.map(
 					(a) =>
-						`- ${a.id} — ${a.title}${a.hasDarkTheme ? " [light/dark]" : ""}${a.hasStatesSection ? " [states]" : ""}${a.specPath ? ` (spec: ${a.specPath})` : ""}`
+						`- ${a.id} — ${a.title} [${a.origin}, modified ${a.modified}]${a.hasDarkTheme ? " [light/dark]" : ""}${a.hasStatesSection ? " [states]" : ""}${a.specPath ? ` (spec: ${a.specPath})` : ""}`
 				),
-			];
+			].filter(Boolean);
 			return {
 				content: [{ type: "text", text: lines.join("\n") }],
 				details: { dir, count: artboards.length, artboards },
@@ -90,15 +140,16 @@ export default function claudeDesignExtension(pi: ExtensionAPI): void {
 			const theme = params.theme ?? "light";
 			const hideChrome = params.hideDesignChrome ?? true;
 
-			const extracted = await withPage({ cwd: ctx.cwd, viewport, theme }, async (page) => {
-				const frame = await loadArtboard(page, resolved, theme, hideChrome, params.selector);
+			const { extracted, info } = await openDesign(ctx.cwd, resolved, viewport, theme, hideChrome, params.selector, async (frame, _page, loadInfo) => {
 				const locator = await locateTarget(frame, params.selector, params.text);
-				return extractElementContext(frame, locator, params.maxHtmlChars ?? 4000);
+				return { extracted: await extractElementContext(frame, locator, params.maxHtmlChars ?? 4000), info: loadInfo };
 			});
 
 			const payload = {
 				artboard: resolved.label,
-				source: resolved.source,
+				loadedFrom: info.loadedFrom,
+				source: info.url,
+				sourceNote: sourceLine(info),
 				viewport: { width: viewport.width, height: viewport.height },
 				theme,
 				element: {
@@ -148,21 +199,28 @@ export default function claudeDesignExtension(pi: ExtensionAPI): void {
 			const hideChrome = params.hideDesignChrome ?? true;
 			const outPath = makeShotPath(`${resolved.slug}-${viewport.label}-${theme}`, params.outputPath);
 
-			const box = await withPage({ cwd: ctx.cwd, viewport, theme }, async (page) => {
-				const frame = await loadArtboard(page, resolved, theme, hideChrome, params.selector);
+			const { box, info } = await openDesign(ctx.cwd, resolved, viewport, theme, hideChrome, params.selector, async (frame, page, loadInfo) => {
 				const locator = await locateTarget(frame, params.selector, params.text);
 				if (locator) {
 					await locator.scrollIntoViewIfNeeded().catch(() => {});
 					await locator.screenshot({ path: outPath });
-					return await locator.boundingBox();
+					return { box: await locator.boundingBox(), info: loadInfo };
+				}
+				if (loadInfo.loadedFrom === "live-claude-artifact" && frame !== page.mainFrame() && !params.fullPage) {
+					const el = await frame.frameElement().catch(() => null);
+					if (el) {
+						await el.screenshot({ path: outPath });
+						return { box: await el.boundingBox(), info: loadInfo };
+					}
 				}
 				await page.screenshot({ path: outPath, fullPage: params.fullPage ?? false });
-				return { x: 0, y: 0, width: viewport.width, height: viewport.height };
+				return { box: { x: 0, y: 0, width: viewport.width, height: viewport.height }, info: loadInfo };
 			});
 
 			const b64 = readFileSync(outPath).toString("base64");
 			const summary = [
-				`Artboard: ${resolved.label} (${resolved.source})`,
+				`Artboard: ${resolved.label}`,
+				sourceLine(info),
 				`Viewport: ${viewport.width}x${viewport.height} (${viewport.label}) | Theme: ${theme}`,
 				params.selector ? `Selector: ${params.selector}` : params.text ? `Text: ${params.text}` : `Mode: ${params.fullPage ? "fullPage" : "viewport"}`,
 				box ? `Box: ${Math.round(box.width)}x${Math.round(box.height)}px` : "",
@@ -212,16 +270,19 @@ export default function claudeDesignExtension(pi: ExtensionAPI): void {
 			const livePath = makeShotPath(`diff-${resolved.slug}-${viewport.label}-live-${ts}`);
 			const sideBySidePath = makeShotPath(`diff-${resolved.slug}-${viewport.label}-sbs-${ts}`, params.outputPath);
 
-			const designCtx = await withPage({ cwd: ctx.cwd, viewport, theme }, async (page) => {
-				const frame = await loadArtboard(page, resolved, theme, hideChrome, params.designSelector);
+			const { designCtx, designInfo } = await openDesign(ctx.cwd, resolved, viewport, theme, hideChrome, params.designSelector, async (frame, page, loadInfo) => {
 				const locator = await locateTarget(frame, params.designSelector);
 				if (locator) {
 					await locator.scrollIntoViewIfNeeded().catch(() => {});
 					await locator.screenshot({ path: designPath });
+				} else if (loadInfo.loadedFrom === "live-claude-artifact" && frame !== page.mainFrame() && !params.fullPage) {
+					const el = await frame.frameElement().catch(() => null);
+					if (el) await el.screenshot({ path: designPath });
+					else await page.screenshot({ path: designPath });
 				} else {
 					await page.screenshot({ path: designPath, fullPage: params.fullPage ?? false });
 				}
-				return extractElementContext(frame, locator, 1200);
+				return { designCtx: await extractElementContext(frame, locator, 1200), designInfo: loadInfo };
 			});
 
 			const liveCtx = await withPage(
@@ -261,6 +322,7 @@ export default function claudeDesignExtension(pi: ExtensionAPI): void {
 			const b64 = readFileSync(sideBySidePath).toString("base64");
 
 			const lines = [
+				sourceLine(designInfo),
 				`Side-by-side PNG: ${sideBySidePath} (${stitched.width}x${stitched.height}px)`,
 				`Design PNG: ${designPath}`,
 				`Live PNG: ${livePath}`,
@@ -286,6 +348,51 @@ export default function claudeDesignExtension(pi: ExtensionAPI): void {
 					styleDiffs,
 				},
 			};
+		},
+	});
+
+	pi.registerTool({
+		name: "claude_design_sync",
+		label: "Claude Design: Sync",
+		description:
+			"Refresh the local design cache. source='live' opens the live claude.ai artifact in signed-in Chrome and saves each design page's HTML into the cache; it fails loudly (no local substitution) if claude.ai shows the sign-in page or a Cloudflare check. source='rd-local' copies BetterSkills R&D's local design source (/workspace/betterskills-research/design-system/product-pages/designs) into the cache and says clearly that this is NOT the live artifact.",
+		parameters: Type.Object({
+			source: StringEnum(["live", "rd-local"] as const, { description: "live = fetch from claude.ai artifact (needs signed-in session). rd-local = copy R&D's local design files." }),
+			artifactUrl: Type.Optional(Type.String({ description: "Live artifact URL (default: BetterSkills artifact)." })),
+		}),
+		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+			const dest = cacheDir();
+			mkdirSync(dest, { recursive: true });
+			if (params.source === "rd-local") {
+				const src = "/workspace/betterskills-research/design-system/product-pages/designs";
+				if (!existsSync(src)) throw new Error("R&D design source not found: " + src);
+				const files = readdirSync(src).filter((f) => /\.html?$/i.test(f));
+				const copied: string[] = [];
+				for (const f of files) {
+					const from = join(src, f);
+					const to = join(dest, f);
+					if (!existsSync(to) || statSync(from).mtimeMs > statSync(to).mtimeMs) {
+						copyFileSync(from, to);
+						copied.push(f);
+					}
+				}
+				const text = [
+					"NOT LIVE: copied from BetterSkills R&D local design source " + src + " into " + dest + ".",
+					"Updated files (" + copied.length + "): " + (copied.join(", ") || "none (cache already current)"),
+				].join("\n");
+				return { content: [{ type: "text", text }], details: { live: false, source: src, dest, copied } };
+			}
+			const resolved = resolveArtboard(params.artifactUrl || "live", ctx.cwd);
+			const viewport = resolveViewport("desktop");
+			const result = await openDesign(ctx.cwd, resolved, viewport, "light", false, undefined, async (frame, _page, info) => {
+				const html = await frame.content();
+				return { html, info };
+			});
+			const out = join(dest, "_live-artifact-snapshot.html");
+			const { writeFileSync } = await import("node:fs");
+			writeFileSync(out, result.html);
+			const text = [sourceLine(result.info), "Saved live artifact HTML snapshot: " + out + " (" + result.html.length + " chars)"].join("\n");
+			return { content: [{ type: "text", text }], details: { live: true, out, info: result.info } };
 		},
 	});
 }

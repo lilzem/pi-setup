@@ -76,8 +76,49 @@ function findChromiumExecutable(pw: any): string | undefined {
 
 let sharedBrowser: any = null;
 let sharedBrowserPromise: Promise<any> | null = null;
+let sharedLiveBrowser: any = null;
+let sharedLiveBrowserPromise: Promise<any> | null = null;
 
-export async function getBrowser(cwd: string): Promise<any> {
+export type BrowserMode = "headless" | "live";
+
+function findGoogleChrome(): string | undefined {
+	for (const p of [process.env.CLAUDE_DESIGN_CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"]) {
+		if (p && existsSync(p)) return p;
+	}
+	return undefined;
+}
+
+/**
+ * "live" launches installed Google Chrome headed on the box display (DISPLAY, default :5).
+ * claude.ai puts Cloudflare's "verify you are human" check in front of headless Chromium and of
+ * Playwright's bundled Chromium more often; installed Chrome headed passed it in our checks.
+ */
+export async function getBrowser(cwd: string, mode: BrowserMode = "headless"): Promise<any> {
+	if (mode === "live") {
+		if (sharedLiveBrowser && sharedLiveBrowser.isConnected()) return sharedLiveBrowser;
+		if (sharedLiveBrowserPromise) return sharedLiveBrowserPromise;
+		sharedLiveBrowserPromise = (async () => {
+			const pw = loadPlaywright(cwd);
+			const executablePath = findGoogleChrome() ?? findChromiumExecutable(pw);
+			const headless = process.env.CLAUDE_DESIGN_LIVE_HEADLESS === "1" || !process.env.DISPLAY && !existsSync("/tmp/.X11-unix/X5");
+			const browser = await pw.chromium.launch({
+				headless,
+				executablePath,
+				env: { ...process.env, DISPLAY: process.env.DISPLAY || ":5" },
+				args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+			});
+			sharedLiveBrowser = browser;
+			browser.on("disconnected", () => {
+				if (sharedLiveBrowser === browser) sharedLiveBrowser = null;
+			});
+			return browser;
+		})();
+		try {
+			return await sharedLiveBrowserPromise;
+		} finally {
+			sharedLiveBrowserPromise = null;
+		}
+	}
 	if (sharedBrowser && sharedBrowser.isConnected()) return sharedBrowser;
 	if (sharedBrowserPromise) return sharedBrowserPromise;
 
@@ -106,9 +147,12 @@ export async function getBrowser(cwd: string): Promise<any> {
 export async function closeBrowser(): Promise<void> {
 	const browser = sharedBrowser;
 	sharedBrowser = null;
-	if (browser) {
+	const live = sharedLiveBrowser;
+	sharedLiveBrowser = null;
+	for (const b of [browser, live]) {
+		if (!b) continue;
 		try {
-			await browser.close();
+			await b.close();
 		} catch {
 			// ignore
 		}
@@ -123,13 +167,24 @@ export interface OpenPageOptions {
 	viewport: ViewportSpec;
 	theme?: "light" | "dark";
 	storageStatePath?: string;
+	mode?: BrowserMode;
+}
+
+export const CLAUDE_STATE_CANDIDATES = [
+	process.env.CLAUDE_DESIGN_STORAGE_STATE,
+	"/workspace/claude-design-live/claude-storage-state.json",
+	join(process.env.HOME || "/home/box", ".pi", "agent", "claude-design-storage-state.json"),
+].filter((p): p is string => Boolean(p));
+
+export function claudeStorageStatePath(): string | undefined {
+	return CLAUDE_STATE_CANDIDATES.find((p) => existsSync(p));
 }
 
 export async function withPage<T>(
 	opts: OpenPageOptions,
 	fn: (page: any, context: any) => Promise<T>
 ): Promise<T> {
-	const browser = await getBrowser(opts.cwd);
+	const browser = await getBrowser(opts.cwd, opts.mode ?? "headless");
 	const contextOpts: Record<string, unknown> = {
 		viewport: { width: opts.viewport.width, height: opts.viewport.height },
 		deviceScaleFactor: 1,
@@ -148,9 +203,116 @@ export async function withPage<T>(
 	}
 }
 
+export interface LoadInfo {
+	loadedFrom: "local-file" | "live-claude-artifact";
+	url: string;
+	pageSelected?: string;
+	notes: string[];
+}
+
 function selectorTargetsChrome(selector?: string): boolean {
 	if (!selector) return false;
 	return /\.(dz-bar|dz-note|dz-states|dz-state|st-frame|phone)\b/i.test(selector);
+}
+
+async function applyThemeAndChrome(frame: any, page: any, theme: "light" | "dark", hideDesignChrome: boolean, selector?: string) {
+	if (theme === "dark") {
+		await frame.evaluate(() => document.documentElement.classList.add("dark")).catch(() => {});
+	} else {
+		await frame.evaluate(() => document.documentElement.classList.remove("dark")).catch(() => {});
+	}
+	if (hideDesignChrome && !selectorTargetsChrome(selector)) {
+		await frame
+			.addStyleTag({ content: ".dz-bar, .dz-note, .dz-states { display: none !important; }" })
+			.catch(() => {});
+		await page.waitForTimeout(100);
+	}
+}
+
+export class LiveArtifactError extends Error {}
+
+async function diagnoseGate(page: any): Promise<string | undefined> {
+	const text = await page.evaluate(() => document.body?.innerText || "").catch(() => "");
+	if (/verify you are human|Performing security verification/i.test(text)) {
+		return "Cloudflare \"verify you are human\" check blocked the page";
+	}
+	if (/Sign in to view this page/i.test(text)) {
+		return "claude.ai shows \"Sign in to view this page\" (HTTP 401 on /api/frame): the share link needs a signed-in Claude session";
+	}
+	return undefined;
+}
+
+/**
+ * Loads a live claude.ai artifact in installed Google Chrome (headed) with the saved Claude
+ * storageState, if one exists. Never falls back to local HTML: if the live page is gated it throws.
+ */
+export async function loadLiveArtboard(
+	page: any,
+	artboard: ResolvedArtboard,
+	theme: "light" | "dark",
+	hideDesignChrome: boolean,
+	selector?: string
+): Promise<{ frame: any; info: LoadInfo }> {
+	const url = artboard.liveUrl || artboard.source;
+	const notes: string[] = [];
+	const state = claudeStorageStatePath();
+	notes.push(state ? "Claude session: " + state : "Claude session: none saved");
+	await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 }).catch((e: any) => notes.push("goto: " + String(e.message).split("\n")[0]));
+	let frame: any = null;
+	for (let t = 0; t < 20; t++) {
+		await page.waitForTimeout(1000);
+		const gate = await diagnoseGate(page);
+		if (gate) {
+			throw new LiveArtifactError(
+				"LIVE CLAUDE ARTIFACT NOT LOADED: " + gate + ". URL: " + url + ". " + notes.join("; ") +
+					". No local HTML was substituted. A signed-in Claude session (Playwright storageState) is required."
+			);
+		}
+		frame = page.frames().find((f: any) => /claudeusercontent\.com/i.test(f.url()) && !/_warmup/.test(f.url()));
+		if (frame) {
+			const len = await frame.evaluate(() => document.body?.innerHTML.length || 0).catch(() => 0);
+			if (len > 2000) break;
+		}
+	}
+	if (!frame) {
+		const gate = await diagnoseGate(page);
+		throw new LiveArtifactError(
+			"LIVE CLAUDE ARTIFACT NOT LOADED: artifact frame did not appear" + (gate ? " (" + gate + ")" : "") + ". URL: " + url + ". " + notes.join("; ") + ". No local HTML was substituted."
+		);
+	}
+	await frame.waitForLoadState("domcontentloaded").catch(() => {});
+	await page.waitForTimeout(800);
+
+	let pageSelected: string | undefined;
+	const hint = artboard.artboardHint;
+	if (hint && /^artboard-/i.test(hint)) {
+		const el = frame.locator("#" + hint + ", [data-artboard-id='" + hint.replace(/^artboard-/, "") + "'], [id='" + hint + "']").first();
+		if (await el.count()) {
+			await el.scrollIntoViewIfNeeded().catch(() => {});
+			pageSelected = hint;
+		} else {
+			notes.push("hash " + hint + " not found as an element id inside the artifact; showing the artifact as loaded");
+		}
+	} else if (artboard.pageNumber) {
+		pageSelected = await selectArtifactPage(frame, artboard.pageNumber, artboard.artboardHint, notes);
+	}
+	await applyThemeAndChrome(frame, page, theme, hideDesignChrome, selector);
+	return { frame, info: { loadedFrom: "live-claude-artifact", url, pageSelected, notes } };
+}
+
+async function selectArtifactPage(frame: any, pageNumber: string, hint: string | undefined, notes: string[]): Promise<string | undefined> {
+	const n = pageNumber.replace(/^0/, "");
+	const patterns = ["P" + pageNumber, "P" + n.padStart(2, "0")];
+	for (const p of patterns) {
+		const link = frame.getByText(new RegExp("^\\s*" + p + "\\b", "i")).first();
+		if (await link.count()) {
+			await link.click({ timeout: 5000 }).catch(() => {});
+			await frame.waitForTimeout(800);
+			return p;
+		}
+	}
+	notes.push("could not find a page entry for " + (hint || pageNumber) + " in the artifact navigation");
+	return undefined;
 }
 
 export async function loadArtboard(
@@ -162,7 +324,7 @@ export async function loadArtboard(
 ): Promise<any> {
 	const url =
 		artboard.kind === "file"
-			? `${pathToFileURL(artboard.source).href}?theme=${theme}`
+			? pathToFileURL(artboard.source).href + "?theme=" + theme
 			: artboard.source;
 
 	await page.goto(url, { waitUntil: "networkidle", timeout: 45_000 }).catch(async () => {
@@ -172,32 +334,13 @@ export async function loadArtboard(
 	await page.waitForTimeout(300);
 
 	let targetFrame = page.mainFrame();
-	if (artboard.kind === "url") {
+	if (artboard.kind !== "file") {
 		const artifactFrame = page
 			.frames()
-			.find((f: any) => /claudeusercontent\.com|artifact/i.test(f.url()) && f !== page.mainFrame());
-		if (artifactFrame) {
-			targetFrame = artifactFrame;
-			await targetFrame.waitForLoadState("domcontentloaded").catch(() => {});
-			await page.waitForTimeout(400);
-		}
+			.find((f: any) => /claudeusercontent\.com/i.test(f.url()) && f !== page.mainFrame());
+		if (artifactFrame) targetFrame = artifactFrame;
 	}
-
-	if (theme === "dark") {
-		await targetFrame.evaluate(() => document.documentElement.classList.add("dark")).catch(() => {});
-	} else {
-		await targetFrame.evaluate(() => document.documentElement.classList.remove("dark")).catch(() => {});
-	}
-
-	if (hideDesignChrome && !selectorTargetsChrome(selector)) {
-		await targetFrame
-			.addStyleTag({
-				content: ".dz-bar, .dz-note, .dz-states { display: none !important; }",
-			})
-			.catch(() => {});
-		await page.waitForTimeout(100);
-	}
-
+	await applyThemeAndChrome(targetFrame, page, theme, hideDesignChrome, selector);
 	return targetFrame;
 }
 
