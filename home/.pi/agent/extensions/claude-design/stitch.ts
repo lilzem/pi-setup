@@ -27,6 +27,11 @@ export function diffContexts(design: ExtractedContext, live: ExtractedContext): 
 	return { sizeDelta, styleDiffs };
 }
 
+function pngSize(buf: Buffer): { width: number; height: number } {
+	if (buf.length < 24 || buf.toString("ascii", 1, 4) !== "PNG") throw new Error("Not a PNG buffer");
+	return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
 function escapeHtml(text: string): string {
 	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -39,8 +44,12 @@ export async function stitchSideBySide(
 	liveLabel: string,
 	outputPath: string
 ): Promise<{ width: number; height: number }> {
-	const designB64 = readFileSync(designPngPath).toString("base64");
-	const liveB64 = readFileSync(livePngPath).toString("base64");
+	const designBuf = readFileSync(designPngPath);
+	const liveBuf = readFileSync(livePngPath);
+	const designB64 = designBuf.toString("base64");
+	const liveB64 = liveBuf.toString("base64");
+	const designSize = pngSize(designBuf);
+	const liveSize = pngSize(liveBuf);
 
 	const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1 });
 	const page = await context.newPage();
@@ -54,7 +63,9 @@ export async function stitchSideBySide(
   body { background: #111317; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; padding: 16px; display: inline-block; }
   .wrap { display: flex; gap: 16px; align-items: flex-start; }
   .col { display: flex; flex-direction: column; border: 1px solid #2b2f38; border-radius: 8px; overflow: hidden; background: #fff; }
-  .hdr { padding: 8px 12px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: #f4f5f7; display: flex; justify-content: space-between; gap: 12px; }
+  .col { align-items: flex-start; }
+  .hdr { align-self: stretch; padding: 8px 12px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: #f4f5f7; display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; max-width: 100%; overflow: hidden; }
+  .hdr span:last-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .hdr.design { background: #1b2a17; border-bottom: 2px solid #9be32d; }
   .hdr.live { background: #172336; border-bottom: 2px solid #4da3ff; }
   img { display: block; max-width: none; }
@@ -62,13 +73,13 @@ export async function stitchSideBySide(
 </head>
 <body>
   <div class="wrap" id="wrap">
-    <div class="col">
+    <div class="col" style="width: ${designSize.width + 2}px">
       <div class="hdr design"><span>DESIGN</span><span>${escapeHtml(designLabel)}</span></div>
-      <img id="img-design" src="data:image/png;base64,${designB64}" />
+      <img id="img-design" width="${designSize.width}" height="${designSize.height}" src="data:image/png;base64,${designB64}" />
     </div>
-    <div class="col">
+    <div class="col" style="width: ${liveSize.width + 2}px">
       <div class="hdr live"><span>LIVE</span><span>${escapeHtml(liveLabel)}</span></div>
-      <img id="img-live" src="data:image/png;base64,${liveB64}" />
+      <img id="img-live" width="${liveSize.width}" height="${liveSize.height}" src="data:image/png;base64,${liveB64}" />
     </div>
   </div>
 </body>
