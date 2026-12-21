@@ -1,0 +1,7 @@
+{
+  "name": "claude-design",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Pi extension for inspecting Claude Design HTML artboards and diffing against live pages"
+}
