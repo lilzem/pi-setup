@@ -229,6 +229,47 @@ async function applyThemeAndChrome(frame: any, page: any, theme: "light" | "dark
 	}
 }
 
+/** Hide claude.ai viewer UI that paints over the design: the "Duplicate this artifact" coach mark and the "Ask Claude" pill. */
+async function dismissViewerOverlays(page: any, notes: string[]) {
+	const hidden: string[] = [];
+	const got = page.getByRole("button", { name: "Got it" }).first();
+	if (await got.count().catch(() => 0)) {
+		await got.click({ timeout: 3000 }).catch(() => {});
+		await page.waitForTimeout(400);
+	}
+	for (const f of page.frames()) {
+		if (/\/project\//.test(f.url())) continue;
+		const n = await f
+			.evaluate(() => {
+				let count = 0;
+				for (const el of Array.from(document.querySelectorAll<HTMLElement>(".cds-coach-mark, .cds-popup-room"))) {
+					if (/Duplicate this artifact|Make a copy/.test(el.innerText || "")) {
+						el.style.setProperty("display", "none", "important");
+						count++;
+					}
+				}
+				for (const span of Array.from(document.querySelectorAll<HTMLElement>("span, button"))) {
+					if ((span.innerText || "").trim() !== "Ask Claude") continue;
+					let node: HTMLElement | null = span;
+					let target: HTMLElement = span;
+					while (node && node !== document.body) {
+						const pos = getComputedStyle(node).position;
+						if (pos === "fixed" || pos === "absolute" || pos === "sticky") target = node;
+						node = node.parentElement;
+					}
+					if ((target.innerText || "").trim().length > 40) target = span;
+					target.style.setProperty("display", "none", "important");
+					count++;
+				}
+				return count;
+			})
+			.catch(() => 0);
+		if (n) hidden.push(new URL(f.url() || "about:blank").host + ":" + n);
+	}
+	await page.waitForTimeout(200);
+	notes.push("viewer overlays hidden (Duplicate coach mark / Ask Claude pill): " + (hidden.length ? hidden.join(", ") : "none found"));
+}
+
 export class LiveArtifactError extends Error {}
 
 async function diagnoseGate(page: any): Promise<string | undefined> {
@@ -246,6 +287,28 @@ async function diagnoseGate(page: any): Promise<string | undefined> {
  * Loads a live claude.ai artifact in installed Google Chrome (headed) with the saved Claude
  * storageState, if one exists. Never falls back to local HTML: if the live page is gated it throws.
  */
+async function findDesignFrame(page: any, pageNumber?: string): Promise<{ frame: any; name: string } | undefined> {
+	for (let t = 0; t < 15; t++) {
+		const candidates: Array<{ frame: any; name: string }> = [];
+		for (const f of page.frames()) {
+			const m = f.url().match(/\/project\/([^/?#]+)/);
+			if (!m) continue;
+			const name = decodeURIComponent(m[1]).replace(/\.html?$/i, "");
+			const len = await f.evaluate(() => document.body?.innerHTML.length || 0).catch(() => 0);
+			if (len > 2000) candidates.push({ frame: f, name });
+		}
+		if (candidates.length) {
+			if (pageNumber) {
+				const want = candidates.find((c) => c.name.toLowerCase().startsWith("p" + pageNumber));
+				if (want) return want;
+			}
+			return candidates[0];
+		}
+		await page.waitForTimeout(1000);
+	}
+	return undefined;
+}
+
 export async function loadLiveArtboard(
 	page: any,
 	artboard: ResolvedArtboard,
@@ -286,17 +349,24 @@ export async function loadLiveArtboard(
 	let pageSelected: string | undefined;
 	const hint = artboard.artboardHint;
 	if (hint && /^artboard-/i.test(hint)) {
-		const el = frame.locator("#" + hint + ", [data-artboard-id='" + hint.replace(/^artboard-/, "") + "'], [id='" + hint + "']").first();
-		if (await el.count()) {
-			await el.scrollIntoViewIfNeeded().catch(() => {});
-			pageSelected = hint;
-		} else {
-			notes.push("hash " + hint + " not found as an element id inside the artifact; showing the artifact as loaded");
-		}
-	} else if (artboard.pageNumber) {
+		const anchor = await page.evaluate(() => document.documentElement.getAttribute("data-page-anchor") || "").catch(() => "");
+		if (anchor === hint) notes.push("hash " + hint + " is the artifact page anchor (data-page-anchor)");
+	}
+	const design = await findDesignFrame(page, artboard.pageNumber);
+	if (design) {
+		frame = design.frame;
+		pageSelected = design.name;
+		notes.push("design page frame: " + design.name);
+	} else {
+		notes.push("no /project/ design page frame found; using the artifact viewer frame");
+	}
+	if (artboard.pageNumber && design && !design.name.toLowerCase().startsWith("p" + artboard.pageNumber)) {
+		notes.push("requested page " + artboard.pageNumber + " but the open page is " + design.name);
+	} else if (artboard.pageNumber && !design) {
 		pageSelected = await selectArtifactPage(frame, artboard.pageNumber, artboard.artboardHint, notes);
 	}
 	await applyThemeAndChrome(frame, page, theme, hideDesignChrome, selector);
+	await dismissViewerOverlays(page, notes);
 	return { frame, info: { loadedFrom: "live-claude-artifact", url, pageSelected, notes } };
 }
 
