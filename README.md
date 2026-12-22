@@ -224,14 +224,14 @@ Declared in `settings.json`; pi restores them on first launch.
 
 ### Model context window
 
-`models.json` caps `claude-opus-5-5` at a 400K context window (`providers.anthropic.modelOverrides`).
-pi ignores this block in `settings.json`; check the effective value with `pi --list-models opus-5-5`.
+`models.json` caps `claude-opus-5-6` (and `claude-opus-5-5`) at a 400K context window (`providers.anthropic.modelOverrides`).
+pi ignores this block in `settings.json`; check the effective value with `pi --list-models opus-5-6` (requires `pi >= 1.11.0`).
 This is a trial that started Nov 17, 2026 and replaced the 500K cap. Compare cost per session in
 pi's usage stats after a week, then keep one of the two values.
 
 ### Providers
 
-`settings.json` (`defaultProvider` anthropic, `defaultModel` claude-opus-5-5), `models.json` and the
+`settings.json` (`defaultProvider` anthropic, `defaultModel` claude-opus-5-6), `models.json` and the
 `model:` lines in `agents/*.md` are personal defaults, not requirements. The extensions and
 `tools/reviewer-evals` read pi's message format and also plain-string, OpenAI and DeepSeek shapes, so
 any provider pi supports works (`pi --provider openai --model gpt-5`, `--provider deepseek`).

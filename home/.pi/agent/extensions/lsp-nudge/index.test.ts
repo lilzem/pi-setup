@@ -91,7 +91,10 @@ test("the review is due seven days after the first log entry", async () => {
 	assert.match(ext.status.get("lsp-nudge") ?? "", /\/lsp-nudge-report/);
 	assert.match(ext.notes[0], /lsp-nudge: the one-week review is due since 2026-12-21\..*\/lsp-nudge-report/);
 	const first = await ext.agentStart();
-	assert.match(first.systemPrompt, /^BASE\n\n.*\/lsp-nudge-report/s);
+	assert.equal(first.systemPrompt, undefined);
+	assert.equal(first.message.customType, "lsp-nudge-reminder");
+	assert.equal(first.message.display, false);
+	assert.match(first.message.content, /\/lsp-nudge-report/s);
 	assert.equal(await ext.agentStart(), undefined);
 });
 

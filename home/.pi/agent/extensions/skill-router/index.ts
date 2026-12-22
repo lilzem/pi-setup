@@ -63,7 +63,11 @@ export default function (pi: ExtensionAPI) {
       .join("\n");
 
     return {
-      systemPrompt: `${event.systemPrompt}\n\n${hints}`,
+      message: {
+        customType: "skill-router",
+        content: hints,
+        display: false,
+      },
     };
   });
 }

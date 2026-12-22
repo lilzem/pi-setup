@@ -64,10 +64,16 @@ export function createLspNudge(options: Options) {
 			ctx.ui.setStatus(STATUS_KEY, "lsp-nudge review due: /lsp-nudge-report");
 		});
 
-		pi.on("before_agent_start", async (event) => {
+		pi.on("before_agent_start", async () => {
 			if (!dueSince || reminded) return undefined;
 			reminded = true;
-			return { systemPrompt: `${event.systemPrompt}\n\n${reminder(dueSince)} Remind the user once, at the end of your reply.` };
+			return {
+				message: {
+					customType: "lsp-nudge-reminder",
+					content: `${reminder(dueSince)} Remind the user once, at the end of your reply.`,
+					display: false,
+				},
+			};
 		});
 
 		pi.on("tool_result", async (event) => {

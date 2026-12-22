@@ -60,11 +60,17 @@ export default function (pi: ExtensionAPI) {
     return { action: "continue" };
   });
 
-  pi.on("before_agent_start", (event) => {
+  pi.on("before_agent_start", () => {
     if (!pendingNote) return {};
     const note = pendingNote;
     pendingNote = undefined;
-    return { systemPrompt: `${event.systemPrompt}\n\n${note}` };
+    return {
+      message: {
+        customType: "skill-guard",
+        content: note,
+        display: false,
+      },
+    };
   });
 
   pi.on("tool_result", (event, ctx) => {

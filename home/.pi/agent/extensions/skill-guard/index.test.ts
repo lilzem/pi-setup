@@ -49,12 +49,15 @@ test("reading a clean SKILL.md or another file leaves the result alone", async (
   assert.deepEqual(notes, []);
 });
 
-test("/skill:<name> with concealment injects the note into the next system prompt only", async () => {
+test("/skill:<name> with concealment injects the note as a custom message once without mutating systemPrompt", async () => {
   const { fire, notes } = await load();
   assert.deepEqual(fire("input", { text: "/skill:evil do it" }), { action: "continue" });
   assert.equal(notes.length, 1);
   const first = fire("before_agent_start", { systemPrompt: "SYS" });
-  assert.match(first.systemPrompt, /^SYS\n\nThe skill 'evil' contains instructions to hide/);
+  assert.equal(first.systemPrompt, undefined);
+  assert.equal(first.message.customType, "skill-guard");
+  assert.equal(first.message.display, false);
+  assert.match(first.message.content, /^The skill 'evil' contains instructions to hide/);
   assert.deepEqual(fire("before_agent_start", { systemPrompt: "SYS" }), {});
 });
 
