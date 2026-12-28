@@ -179,7 +179,7 @@ home/
   AGENTS.md                      Global guidelines applied to every session
   .pi/agent/
     settings.json                Provider, model, package, and skill configuration
-    models.json                  Model metadata overrides (context window)
+    models.json                  Model metadata overrides (context window) and the SubQ custom provider
     agents/                      Subagent roster (scout, planner, contrarian, worker, reviewer, cleanup)
     extensions/                  Lifecycle extensions (TypeScript, loaded by pi)
       ub-mode/                   Quality gate: crapper/dryer on edits, blocks bad commits, loop brake
@@ -228,6 +228,12 @@ Declared in `settings.json`; pi restores them on first launch.
 pi ignores this block in `settings.json`; check the effective value with `pi --list-models opus-5-6` (requires `pi >= 1.11.0`).
 This is a trial that started Nov 17, 2026 and replaced the 500K cap. Compare cost per session in
 pi's usage stats after a week, then keep one of the two values.
+
+`models.json` also defines the custom provider `subq` (`providers.subq`): `subq-savant-latest`
+("SubQ Savant") at `https://api.subq.ai/v1` over `openai-completions`, 4,000,000-token context window,
+128,000 max output. Its key is read from the `SUBQ_API_KEY` environment variable (`"apiKey": "$SUBQ_API_KEY"`);
+the key itself is not stored in this repo. The default model stays `claude-opus-5-6`; switch with
+`pi --model subq/subq-savant-latest` or `/model` in a session. Check it with `pi --list-models subq`.
 
 ### Providers
 
