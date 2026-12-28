@@ -24,9 +24,15 @@
           "input": ["text", "image"],
           "contextWindow": 4000000,
           "maxTokens": 128000,
+          "cost": {
+            "input": 0.05,
+            "output": 0.25,
+            "cacheRead": 0.005,
+            "cacheWrite": 0
+          },
           "thinkingLevelMap": {
             "off": null,
-            "medium": "high",
+            "medium": "medium",
             "max": "max"
           },
           "compat": {
