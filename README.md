@@ -17,7 +17,7 @@ flowchart TD
 
   subgraph S1["① Session start & prompt intake"]
     direction LR
-    SS["<b>session_start</b><br/>skill-guard · skill-router<br/>lsp-nudge · eval-targets"]
+    SS["<b>session_start</b><br/>skill-guard · skill-router<br/>eval-targets"]
     CAL["<b>callimachus</b><br/>cal-recall skill<br/>/cal-help · /cal-sync"]
     IN["<b>input</b><br/>skill-guard screens<br/>the prompt"]
     SS ~~~ CAL ~~~ IN ~~~ INT
@@ -28,7 +28,7 @@ flowchart TD
     direction LR
     SR["<b>skill-router</b><br/>suggests a matching<br/>installed skill"]
     SR ~~~ GD
-    GD["<b>Rules injected into context</b><br/>ub-mode · no-effects · no-comments<br/>ste-style · lsp-nudge · papercut-check<br/>skill-guard · review-regulator"]
+    GD["<b>Rules injected into context</b><br/>ub-mode · no-effects · no-comments<br/>ste-style · papercut-check<br/>skill-guard · review-regulator"]
   end
 
   LLM{{"🧠 Agent turn (LLM)"}}
@@ -52,10 +52,9 @@ flowchart TD
 
   subgraph S5["⑤ Result checks · tool_result"]
     direction LR
-    LN["<b>lsp-nudge</b><br/>pi-lens alternative<br/>on symbol greps"]
     SG["<b>skill-guard</b><br/>warns on 'hide this<br/>from the user' text"]
     UB2["<b>ub-mode</b><br/>gate results<br/>loop brake"]
-    LN ~~~ SG ~~~ UB2 ~~~ PC
+    SG ~~~ UB2 ~~~ PC
     PC["<b>papercut-check</b><br/>tracks changed<br/>files"]
   end
 
@@ -96,7 +95,7 @@ flowchart TD
   class U,SS,CAL,IN,INT,SR,GD start
   class UB,NE,NC,AC1 guard
   class SA,AG sub
-  class LN,SG,UB2,PC res
+  class SG,UB2,PC res
   class TRG,CHK,WARN reg
   class TE,AS,SD end1
   class LLM,LOOP llm
@@ -192,12 +191,11 @@ home/
       no-effects/                Rejects new useEffect / useSyncExternalStore and .subscribe() inside a class (JS/TS); routes to react-compose, observable-hooks
       ste-style/                 Checks replies for Simplified Technical English and requests the corrected sentences
       papercut-check/            Asks once per prompt for a papercut note when a run changed files and logged none
-      lsp-nudge/                 Notes the pi-lens alternative on symbol greps; logs nudges and pi-lens calls; review reminder
       eval-targets/              After any review (subagent or top-level session), refreshes reviewer-eval data, announces new eval targets (/eval-targets) and shows eval suite pass rates below the bar (/eval-suite)
       review-regulator/          Live review checks: warns on a review that skipped inputs or contradicts its own verdict, and brakes repeat-complaint loops
       interrupt.ts               Interrupt handling
     skills/                      Skills loaded by pi: blast-radius (prove what a change could break elsewhere), benchmark-checklist (vet a measured number), in-your-own-words (restate the user's goal), from pstack (MIT)
-    prompts/                     Prompt templates: scout-and-plan, implement (starts in a new git worktree), implement-and-review, lsp-nudge-report (one-week lsp-nudge review), digest (briefs the recommended digest items and their benefit, applies the ones you pick, then presents each applied tool: what it is, its benefit, how to use it; "missed digests" runs every digest since the last digest commit as one batch)
+    prompts/                     Prompt templates: scout-and-plan, implement (starts in a new git worktree), implement-and-review, digest (briefs the recommended digest items and their benefit, applies the ones you pick, then presents each applied tool: what it is, its benefit, how to use it; "missed digests" runs every digest since the last digest commit as one batch)
 install.sh                       Deploy this repo into $HOME
 sync.sh                          Pull live $HOME config back into this repo, check README coverage, lint installed skills
 tools/readme-coverage.sh         Lists extensions, agents, prompts, and packages the README does not mention
@@ -293,24 +291,6 @@ A passive rule alone gets few entries, so the `papercut-check` extension adds a 
 `edit` or `write` and `papercuts.md` did not grow, it sends one hidden message after the final
 reply: log a line if something misled you, otherwise reply "No papercuts." It asks at most
 once per user prompt and does nothing inside `subagent` children (`PI_SUBAGENT_BUDGET` set).
-
-### lsp-nudge (trial)
-
-A pi port of the grep rules from
-[claude-code-lsp-enforcement-kit](https://github.com/nesaminua/claude-code-lsp-enforcement-kit)
-(MIT). pi-lens has the tools (`symbol_search`, `read_symbol`, `read_enclosing`,
-`lsp_navigation`), but agents still grep for symbols: one session ran 145 bash greps and 0
-`symbol_search` calls. When a `bash` grep/rg/ag/ack, `grep` or `find` call searches a code
-symbol (camelCase, PascalCase, long snake_case) in code, the extension appends a note to the
-result that names the pi-lens tool. It does not block. Docs, logs, data files, `node_modules`
-and `git grep` are exempt.
-
-Each nudge and each pi-lens call goes to `~/.pi/agent/lsp-nudge-log.jsonl` as
-`{ts, kind, tool, symbols?, child, pid}` (no command text). Seven days after the first entry,
-pi shows a footer status and a notice, and the agent reminds you once per session, until
-`~/.pi/agent/lsp-nudge-report.md` exists. Run `/lsp-nudge-report`: it computes nudges,
-false positives and follow-through, recommends keep / block / tune / remove, writes the
-report and applies your decision.
 
 ### Skill guard
 
